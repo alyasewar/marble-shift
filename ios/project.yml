@@ -1,0 +1,38 @@
+name: MarbleShift
+options:
+  bundleIdPrefix: com.marbleshift
+  deploymentTarget:
+    iOS: "16.0"
+settings:
+  base:
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_TEAM: ""          # set your Apple team ID here (or pick it in Xcode > Signing)
+    CODE_SIGN_STYLE: Automatic
+targets:
+  MarbleShift:
+    type: application
+    platform: iOS
+    sources:
+      - path: MarbleShift
+      # The web game itself, copied from the repo root into the app bundle.
+      - path: ../index.html
+        buildPhase: resources
+      - path: ../styles.css
+        buildPhase: resources
+      - path: ../js
+        type: folder
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.marbleshift.app
+        PRODUCT_NAME: Marble Shift
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Marble Shift
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIStatusBarStyle: UIStatusBarStyleLightContent
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO

@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="en" data-skin="smoke" data-balls="glossy">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Marble Shift</title>
+  <meta name="description" content="Slide the marbles until every row is one colour. A sliding marble puzzle with themes, timed modes and boards from 3×3 to 9×9.">
+  <meta name="theme-color" content="#0f1216">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Marble Shift">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23161a20'/%3E%3Ccircle cx='21' cy='21' r='10' fill='%23ef5b8c'/%3E%3Ccircle cx='43' cy='21' r='10' fill='%232f9fe6'/%3E%3Ccircle cx='21' cy='43' r='10' fill='%23f6a823'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;800;900&family=Instrument+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="backdrop" aria-hidden="true"></div>
+  <canvas id="fx" aria-hidden="true"></canvas>
+
+  <!-- ============ HOME ============ -->
+  <section class="screen home" id="screen-home" aria-labelledby="home-title">
+    <div class="home-shell">
+      <header class="home-top">
+        <h1 id="home-title" class="wordmark">
+          <span class="wm-dots" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+          <span>Marble <b>Shift</b></span>
+        </h1>
+        <nav class="home-nav" aria-label="Menu">
+          <button class="nav-btn" id="btn-help" aria-label="How to play (?)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.4 2.4c-.6.3-1 .8-1 1.5v.4M12 17h.01"/></svg>
+            <span>How to play</span>
+          </button>
+          <button class="nav-btn" id="btn-stats" aria-label="Records (S)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-8M12 20V5M19 20v-5"/></svg>
+            <span>Records</span>
+          </button>
+          <button class="nav-btn" id="btn-settings" aria-label="Settings (,)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>
+            <span>Settings</span>
+          </button>
+        </nav>
+      </header>
+
+      <div class="home-body">
+        <div class="menu-col">
+          <button class="continue" id="btn-continue" hidden>
+            <span class="continue-dot" aria-hidden="true"></span>
+            <span class="continue-text">
+              <span class="continue-label">Continue</span>
+              <span class="continue-meta" id="continue-meta">Classic · 5×5 · 32 moves</span>
+            </span>
+            <kbd>C</kbd>
+          </button>
+
+          <fieldset class="modes" id="modes">
+            <legend class="sr-only">Mode</legend>
+            <label class="mode" data-mode="classic" style="--mc: var(--p1)">
+              <input type="radio" name="mode" value="classic" id="mode-classic" checked>
+              <span class="mode-bullet" aria-hidden="true"></span>
+              <span class="mode-name">Classic</span>
+              <span class="mode-more"><span>
+                <span class="mode-desc">One board. Beat your best time and move count.</span>
+                <span class="mode-best" id="best-classic"></span>
+              </span></span>
+            </label>
+            <label class="mode" data-mode="rush" style="--mc: var(--p2)">
+              <input type="radio" name="mode" value="rush" id="mode-rush">
+              <span class="mode-bullet" aria-hidden="true"></span>
+              <span class="mode-name">Rush</span>
+              <span class="mode-more"><span>
+                <span class="mode-desc">Race the clock. Every solve adds time, and the next board is harder.</span>
+                <span class="mode-best" id="best-rush"></span>
+              </span></span>
+            </label>
+            <label class="mode" data-mode="daily" style="--mc: var(--p4)">
+              <input type="radio" name="mode" value="daily" id="mode-daily">
+              <span class="mode-bullet" aria-hidden="true"></span>
+              <span class="mode-name">Daily</span>
+              <span class="mode-more"><span>
+                <span class="mode-desc">One 5×5 board a day, the same for everyone.</span>
+                <span class="mode-best" id="best-daily"></span>
+              </span></span>
+            </label>
+            <label class="mode" data-mode="zen" style="--mc: var(--p3)">
+              <input type="radio" name="mode" value="zen" id="mode-zen">
+              <span class="mode-bullet" aria-hidden="true"></span>
+              <span class="mode-name">Zen</span>
+              <span class="mode-more"><span>
+                <span class="mode-desc">No clock and no score. A new board appears after each solve.</span>
+                <span class="mode-best" id="best-zen"></span>
+              </span></span>
+            </label>
+          </fieldset>
+
+          <div class="launch">
+            <div class="stepper" id="size-row" role="group" aria-labelledby="size-label">
+              <span class="stepper-label" id="size-label">Board</span>
+              <button class="step" id="size-prev" aria-label="Smaller board">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg>
+              </button>
+              <output class="step-value" id="size-value" aria-live="polite">5×5</output>
+              <button class="step" id="size-next" aria-label="Bigger board">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 6 6 6-6 6"/></svg>
+              </button>
+            </div>
+            <button class="btn-play" id="btn-play">
+              <span>Play</span>
+              <kbd>Enter</kbd>
+            </button>
+          </div>
+          <div class="size-custom" id="size-custom" hidden>
+            <label class="mini-field"><span>Rows</span><input type="number" id="custom-rows" min="3" max="9" value="5" inputmode="numeric"></label>
+            <span class="times" aria-hidden="true">×</span>
+            <label class="mini-field"><span>Columns</span><input type="number" id="custom-cols" min="3" max="10" value="6" inputmode="numeric"></label>
+            <span class="custom-note">Wide boards sort by rows.</span>
+          </div>
+        </div>
+
+        <div class="home-stage" id="home-stage" aria-hidden="true">
+          <div class="stage-float">
+            <div class="device device-demo" id="demo-device">
+              <div class="board" id="demo-board"></div>
+            </div>
+          </div>
+          <p class="demo-caption" id="demo-caption">Sort each row, or each column, into one colour.</p>
+        </div>
+      </div>
+
+      <footer class="home-hints" aria-hidden="true">
+        <span><kbd>↑</kbd><kbd>↓</kbd> Mode</span>
+        <span><kbd>←</kbd><kbd>→</kbd> Board size</span>
+        <span><kbd>Enter</kbd> Play</span>
+        <span><kbd>S</kbd> Records</span>
+        <span><kbd>,</kbd> Settings</span>
+      </footer>
+    </div>
+  </section>
+
+  <!-- ============ GAME ============ -->
+  <section class="screen game" id="screen-game" hidden aria-label="Game">
+    <header class="hud">
+      <button class="icon-btn" id="btn-menu" aria-label="Pause menu (Esc)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3v14H7zM14 5h3v14h-3z"/></svg>
+      </button>
+      <div class="hud-title">
+        <span class="hud-mode" id="hud-mode">Classic</span>
+        <span class="hud-sub" id="hud-sub">5×5 · rows</span>
+      </div>
+      <div class="hud-stats" id="hud-stats">
+        <div class="stat" id="stat-time"><span class="stat-label" id="stat-time-label">Time</span><span class="stat-value mono" id="val-time">0:00</span></div>
+        <div class="stat"><span class="stat-label">Moves</span><span class="stat-value mono" id="val-moves">0</span></div>
+        <div class="stat" id="stat-lines"><span class="stat-label">Lines</span><span class="stat-value mono" id="val-lines">0/5</span></div>
+        <div class="stat" id="stat-score" hidden><span class="stat-label">Score</span><span class="stat-value mono" id="val-score">0</span></div>
+      </div>
+    </header>
+
+    <div class="stage" id="stage">
+      <div class="play-area" id="play-area">
+        <div class="rail rail-rows" id="rail-rows" aria-hidden="true"></div>
+        <div class="device" id="device">
+          <div class="board" id="board" role="grid" aria-label="Puzzle board"></div>
+          <div class="pause-veil" id="pause-veil" hidden><span>Paused</span></div>
+        </div>
+        <div class="rail rail-cols" id="rail-cols" aria-hidden="true"></div>
+      </div>
+      <div class="rush-bar" id="rush-bar" hidden><i id="rush-fill"></i></div>
+    </div>
+
+    <footer class="toolbar" aria-label="Game controls">
+      <button class="tool" id="btn-undo" aria-label="Undo (Z)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7 4 12l5 5M4 12h11a5 5 0 0 1 0 10h-2"/></svg><span>Undo</span><kbd>Z</kbd></button>
+      <button class="tool" id="btn-redo" aria-label="Redo (Y)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 7 5 5-5 5M20 12H9a5 5 0 0 0 0 10h2"/></svg><span>Redo</span><kbd>Y</kbd></button>
+      <button class="tool" id="btn-restart" aria-label="Restart board (R)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v5h5"/></svg><span>Restart</span><kbd>R</kbd></button>
+      <button class="tool" id="btn-new" aria-label="New board (N)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h4l8 10h4M4 17h4l2.5-3.1M14 9.6 16 7h4M17 4l3 3-3 3M17 14l3 3-3 3"/></svg><span>New board</span><kbd>N</kbd></button>
+      <button class="tool tool-quiet" id="btn-keys" aria-label="Keyboard shortcuts (?)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10"/></svg><span>Keys</span><kbd>?</kbd></button>
+    </footer>
+  </section>
+
+  <!-- ============ OVERLAYS ============ -->
+  <div class="overlay" id="ov-pause" hidden>
+    <div class="sheet sheet-menu" role="dialog" aria-modal="true" aria-labelledby="pause-title">
+      <h2 id="pause-title" class="sheet-title">Paused</h2>
+      <p class="sheet-sub" id="pause-sub">Classic · 5×5</p>
+      <div class="menu-list">
+        <button class="menu-item primary" data-act="resume"><span>Resume</span><kbd>Esc</kbd></button>
+        <button class="menu-item" data-act="restart"><span>Restart board</span><kbd>R</kbd></button>
+        <button class="menu-item" data-act="new"><span>New board</span><kbd>N</kbd></button>
+        <button class="menu-item" data-act="settings"><span>Settings</span><kbd>,</kbd></button>
+        <button class="menu-item" data-act="help"><span>How to play</span><kbd>?</kbd></button>
+        <button class="menu-item danger" data-act="quit"><span>Main menu</span><kbd>Q</kbd></button>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay" id="ov-win" hidden>
+    <div class="sheet sheet-win" role="dialog" aria-modal="true" aria-labelledby="win-title">
+      <div class="win-stars" id="win-stars" aria-hidden="true"></div>
+      <h2 id="win-title" class="win-title">Solved</h2>
+      <p class="sheet-sub" id="win-sub">Classic · 5×5</p>
+      <div class="win-figures" id="win-figures"></div>
+      <div class="win-break" id="win-break"></div>
+      <div class="menu-list menu-row">
+        <button class="menu-item primary" data-act="next"><span id="win-next-label">Next board</span><kbd>Enter</kbd></button>
+        <button class="menu-item" data-act="retry"><span>Replay this board</span><kbd>R</kbd></button>
+        <button class="menu-item" data-act="quit"><span>Main menu</span><kbd>Esc</kbd></button>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay" id="ov-settings" hidden>
+    <div class="sheet sheet-wide" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <header class="sheet-head">
+        <h2 id="settings-title" class="sheet-title">Settings</h2>
+        <button class="icon-btn" data-close aria-label="Close settings (Esc)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </header>
+      <div class="tabs" role="tablist" aria-label="Settings sections" id="settings-tabs">
+        <button role="tab" id="tab-look" aria-controls="panel-look" aria-selected="true">Look</button>
+        <button role="tab" id="tab-colors" aria-controls="panel-colors" aria-selected="false" tabindex="-1">Marbles</button>
+        <button role="tab" id="tab-play" aria-controls="panel-play" aria-selected="false" tabindex="-1">Gameplay</button>
+        <button role="tab" id="tab-controls" aria-controls="panel-controls" aria-selected="false" tabindex="-1">Controls</button>
+        <button role="tab" id="tab-sound" aria-controls="panel-sound" aria-selected="false" tabindex="-1">Sound</button>
+      </div>
+      <div class="sheet-body">
+        <section role="tabpanel" id="panel-look" aria-labelledby="tab-look" class="panel">
+          <div class="field">
+            <span class="field-label" id="lbl-skin">Theme</span>
+            <div class="skin-grid" id="skin-grid" role="radiogroup" aria-labelledby="lbl-skin"></div>
+          </div>
+          <div class="field">
+            <span class="field-label" id="lbl-ballstyle">Marble finish</span>
+            <div class="seg" role="radiogroup" aria-labelledby="lbl-ballstyle" id="seg-balls" data-setting="ballStyle">
+              <button role="radio" data-value="glossy">Glossy</button>
+              <button role="radio" data-value="matte">Matte</button>
+              <button role="radio" data-value="flat">Flat</button>
+            </div>
+          </div>
+          <div class="field">
+            <label class="field-label" for="set-speed">Slide duration <output id="out-speed" class="mono"></output></label>
+            <input type="range" id="set-speed" min="60" max="320" step="10">
+          </div>
+          <label class="toggle"><input type="checkbox" id="set-rails"><span class="toggle-ui"></span><span>Show line progress beside the board</span></label>
+          <label class="toggle"><input type="checkbox" id="set-motion"><span class="toggle-ui"></span><span>Reduce motion (no confetti or bounces)</span></label>
+        </section>
+
+        <section role="tabpanel" id="panel-colors" aria-labelledby="tab-colors" class="panel" hidden>
+          <div class="field">
+            <span class="field-label" id="lbl-palette">Palette</span>
+            <div class="palette-grid" id="palette-grid" role="radiogroup" aria-labelledby="lbl-palette"></div>
+          </div>
+          <div class="field">
+            <span class="field-label">Edit colours <small>Changes save as your Custom palette</small></span>
+            <div class="swatch-edit" id="swatch-edit"></div>
+          </div>
+          <label class="toggle"><input type="checkbox" id="set-symbols"><span class="toggle-ui"></span><span>Show symbols on marbles (helps with colour blindness)</span></label>
+        </section>
+
+        <section role="tabpanel" id="panel-play" aria-labelledby="tab-play" class="panel" hidden>
+          <div class="field">
+            <span class="field-label" id="lbl-goal">Goal <small>Applies straight away</small></span>
+            <div class="seg" role="radiogroup" aria-labelledby="lbl-goal" data-setting="goal">
+              <button role="radio" data-value="rows">Rows</button>
+              <button role="radio" data-value="cols">Columns</button>
+              <button role="radio" data-value="any">Rows or columns</button>
+            </div>
+            <p class="field-note">Columns only apply to square boards. Wider boards always sort by rows.</p>
+          </div>
+          <div class="field">
+            <span class="field-label" id="lbl-shuffle">Shuffle (Classic and Zen)</span>
+            <div class="seg" role="radiogroup" aria-labelledby="lbl-shuffle" data-setting="shuffle">
+              <button role="radio" data-value="light">Light</button>
+              <button role="radio" data-value="medium">Medium</button>
+              <button role="radio" data-value="full">Full</button>
+            </div>
+          </div>
+          <div class="field">
+            <span class="field-label" id="lbl-rush">Rush clock</span>
+            <div class="seg" role="radiogroup" aria-labelledby="lbl-rush" data-setting="rushSeconds">
+              <button role="radio" data-value="60">1 min</button>
+              <button role="radio" data-value="120">2 min</button>
+              <button role="radio" data-value="180">3 min</button>
+              <button role="radio" data-value="300">5 min</button>
+            </div>
+          </div>
+          <label class="toggle"><input type="checkbox" id="set-undo-cost"><span class="toggle-ui"></span><span>Undo counts as a move</span></label>
+        </section>
+
+        <section role="tabpanel" id="panel-controls" aria-labelledby="tab-controls" class="panel" hidden>
+          <div class="field">
+            <span class="field-label" id="lbl-arrows">Arrow keys move</span>
+            <div class="seg" role="radiogroup" aria-labelledby="lbl-arrows" data-setting="arrows">
+              <button role="radio" data-value="ball">The marble</button>
+              <button role="radio" data-value="gap">The gap</button>
+            </div>
+            <p class="field-note" id="arrows-note"></p>
+          </div>
+          <div class="keymap" id="keymap-settings"></div>
+        </section>
+
+        <section role="tabpanel" id="panel-sound" aria-labelledby="tab-sound" class="panel" hidden>
+          <label class="toggle"><input type="checkbox" id="set-sound"><span class="toggle-ui"></span><span>Sound effects</span><kbd>M</kbd></label>
+          <div class="field">
+            <label class="field-label" for="set-volume">Volume <output id="out-volume" class="mono"></output></label>
+            <input type="range" id="set-volume" min="0" max="100" step="5">
+          </div>
+          <label class="toggle"><input type="checkbox" id="set-haptics"><span class="toggle-ui"></span><span>Vibrate on supported phones</span></label>
+        </section>
+      </div>
+      <footer class="sheet-foot">
+        <button class="ghost" id="btn-reset-settings">Reset settings</button>
+        <button class="menu-item primary compact" data-close><span>Done</span><kbd>Esc</kbd></button>
+      </footer>
+    </div>
+  </div>
+
+  <div class="overlay" id="ov-stats" hidden>
+    <div class="sheet sheet-wide" role="dialog" aria-modal="true" aria-labelledby="stats-title">
+      <header class="sheet-head">
+        <h2 id="stats-title" class="sheet-title">Records</h2>
+        <button class="icon-btn" data-close aria-label="Close records (Esc)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </header>
+      <div class="sheet-body" id="stats-body"></div>
+      <footer class="sheet-foot">
+        <button class="ghost danger-text" id="btn-reset-stats">Clear records</button>
+        <button class="menu-item primary compact" data-close><span>Done</span><kbd>Esc</kbd></button>
+      </footer>
+    </div>
+  </div>
+
+  <div class="overlay" id="ov-help" hidden>
+    <div class="sheet sheet-wide" role="dialog" aria-modal="true" aria-labelledby="help-title">
+      <header class="sheet-head">
+        <h2 id="help-title" class="sheet-title">How to play</h2>
+        <button class="icon-btn" data-close aria-label="Close help (Esc)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </header>
+      <div class="sheet-body help-body">
+        <ol class="rules">
+          <li><b>Every board has one gap.</b> A marble next to the gap, or any marble in the same row or column, can slide toward it.</li>
+          <li><b>Pushing a far marble moves the whole line.</b> Every marble between it and the gap shifts one slot, like on the real toy. That counts as one move.</li>
+          <li><b>Finish when every row, or every column, is one colour.</b> One colour has one marble fewer, so its line keeps the gap. Settings can limit the goal to rows only or columns only.</li>
+        </ol>
+        <div class="keymap" id="keymap-help"></div>
+      </div>
+      <footer class="sheet-foot">
+        <span class="foot-note">Click, tap or swipe on the board too.</span>
+        <button class="menu-item primary compact" data-close><span>Got it</span><kbd>Esc</kbd></button>
+      </footer>
+    </div>
+  </div>
+
+  <div class="overlay" id="ov-confirm" hidden>
+    <div class="sheet sheet-menu" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-text">
+      <h2 id="confirm-title" class="sheet-title">Are you sure?</h2>
+      <p class="sheet-sub" id="confirm-text"></p>
+      <div class="menu-list menu-row">
+        <button class="menu-item danger" data-act="yes"><span id="confirm-yes">Confirm</span><kbd>Enter</kbd></button>
+        <button class="menu-item" data-act="no"><span>Cancel</span><kbd>Esc</kbd></button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+  <div class="sr-only" id="sr" aria-live="polite"></div>
+
+  <script src="js/engine.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/app.js"></script>
+  <script>
+    if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+      navigator.serviceWorker.register('sw.js').catch(() => {});
+    }
+  </script>
+</body>
+</html>
