@@ -1078,7 +1078,7 @@
     grid.style.setProperty('--n', rows[0].length);
     grid.innerHTML = rows.join('').split('').map((ch) =>
       ch === '.' ? '<i class="gap"></i>' : ch === '#' ? '<i class="peg"></i>' : `<i style="--c:var(--p${ch})"></i>`).join('');
-    const names = rows.map((r) => r.split('').map((ch) => (ch === '.' ? 'gap' : ch === '#' ? 'peg' : colorName(ch))).join(', ')).join('; ');
+    const names = rows.map((r) => r.split('').map((ch) => (ch === '.' ? 'gap' : ch === '#' ? 'peg' : colorName(Number(ch)))).join(', ')).join('; ');
     grid.setAttribute('aria-label', `Picture to make: ${level.name}. ${names}`);
   }
 
@@ -1353,7 +1353,7 @@
     game.paused = false;
     game.plan = null;
     startBoard(true);
-    saveGame();
+    store.del('save');
     if (game.guided) setTimeout(() => showHint(true), 900);
   }
 
