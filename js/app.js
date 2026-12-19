@@ -28,7 +28,7 @@
   };
 
   const SKINS = [
-    { id: 'auto', name: 'Match system', bg: 'linear-gradient(90deg,#0f1216 50%,#e9ece8 50%)', tray: '#14181d', edge: 'rgba(255,255,255,.15)', accent: '#f6a823' },
+    { id: 'auto', name: 'Automatic', bg: 'linear-gradient(90deg,#0f1216 50%,#e9ece8 50%)', tray: '#14181d', edge: 'rgba(255,255,255,.15)', accent: '#f6a823' },
     { id: 'smoke', name: 'Smoke', bg: '#0f1216', tray: '#0b0d10', edge: 'rgba(255,255,255,.14)', accent: '#f6a823' },
     { id: 'daylight', name: 'Daylight', bg: '#e9ece8', tray: '#1c2128', edge: 'rgba(0,0,0,.2)', accent: '#2563d6' },
     { id: 'baize', name: 'Baize', bg: '#0d3324', tray: '#5a2c1a', edge: 'rgba(255,220,170,.2)', accent: '#d9ad52' },
@@ -52,7 +52,11 @@
 
   const SIZES = [[3, 3], [4, 4], [5, 5], [6, 6], [7, 7], [8, 8], [9, 9]];
 
+  const WORLDS = window.Worlds;
+  const LEVELS = WORLDS.flatMap((w, wi) => w.levels.map((l, i) => Object.assign({ world: wi, place: i }, l)));
+
   const MODES = {
+    journey: { name: 'Journey' },
     classic: { name: 'Classic' },
     rush: { name: 'Rush' },
     daily: { name: 'Daily' },
@@ -61,7 +65,7 @@
 
   const DEFAULT_SETTINGS = {
     skin: 'auto',
-    ballStyle: 'glossy',
+    ballStyle: 'glass',
     speed: 150,
     rails: true,
     reducedMotion: false,
@@ -74,6 +78,7 @@
     undoCost: true,
     arrows: 'ball',
     sound: true,
+    music: false,
     volume: 70,
     haptics: true,
   };
@@ -104,9 +109,24 @@
     if (storedSettings.goal === 'rows') storedSettings.goal = 'any';
     storedSettings.v = 2;
   }
-  const settings = Object.assign({}, DEFAULT_SETTINGS, storedSettings, { v: 2 });
+  // v3: marbles are drawn in glass. Glossy was the old default, so move it over.
+  if (storedSettings.v < 3) {
+    if (storedSettings.ballStyle === 'glossy') storedSettings.ballStyle = 'glass';
+    storedSettings.v = 3;
+  }
+  const settings = Object.assign({}, DEFAULT_SETTINGS, storedSettings, { v: 3 });
   store.set('settings', settings);
   let stats = Object.assign(emptyStats(), store.get('stats', {}));
+  // at: the level picked on the menu. done: best stars and moves for each level.
+  const journey = Object.assign({ at: 1, done: {} }, store.get('journey', {}));
+  const saveJourney = () => store.set('journey', journey);
+  // Three unsolved levels are always open, so one hard board never blocks you.
+  function levelOpen(n) {
+    let waiting = 0;
+    for (let k = 1; k < n; k++) if (!journey.done[k]) waiting++;
+    return waiting < 3;
+  }
+  const nextLevel = () => { for (let k = 1; k <= LEVELS.length; k++) if (!journey.done[k]) return k; return LEVELS.length; };
   const saveSettings = () => store.set('settings', settings);
   const saveStats = () => store.set('stats', stats);
 
@@ -163,40 +183,78 @@
   // ====================================================================
   // Board view (used by the game and by the home-screen demo)
   // ====================================================================
+  const PAD = 0.24; // tray margin around the marbles, in slots
+  const hexRgb = (hex) => { const n = parseInt(hex.slice(1), 16); return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]; };
+  const light = { x: 0, y: 0, tx: 0, ty: 0 };
+  let trayRgb = [0.04, 0.05, 0.06];
+
   class BoardView {
     constructor(el, opts = {}) {
       this.el = el;
       this.interactive = !!opts.interactive;
       this.onPush = opts.onPush || null;
       this.onSwipe = opts.onSwipe || null;
+      this.canDrag = opts.canDrag || (() => true);
       this.balls = new Map();
+      this.motion = new Map();
       this.sockets = [];
       this.state = null;
       this.cursorId = null;
+      this.pitch = 60;
+      this.drag = null;
+      this.running = false;
+      this.last = 0;
+      this.canvas = document.createElement('canvas');
+      this.canvas.className = 'glass';
+      this.canvas.setAttribute('aria-hidden', 'true');
+      this.glass = null;
+      this.glassTried = false;
       el.dataset.interactive = String(this.interactive);
       el.setAttribute('role', 'group');
       if (this.interactive) this.bindPointer();
     }
 
-    build(state) {
+    // Switch between drawn glass and the plain CSS finishes.
+    applyFinish() {
+      const want = settings.ballStyle === 'glass';
+      if (want && !this.glassTried) {
+        this.glassTried = true;
+        this.glass = window.Glass ? window.Glass.create(this.canvas, () => this.wake()) : null;
+      }
+      this.useGlass = want && !!this.glass;
+      this.el.dataset.glass = this.useGlass ? 'on' : 'off';
+      this.wake();
+    }
+
+    setPitch(pitch) {
+      this.pitch = pitch;
+      this.wake();
+    }
+
+    build(state, opts = {}) {
       this.state = state;
+      this.drag = null;
       this.el.innerHTML = '';
       this.balls.clear();
+      this.motion.clear();
       this.sockets = [];
+      this.cursorId = null;
       this.el.style.setProperty('--rows', state.rows);
       this.el.style.setProperty('--cols', state.cols);
       const frag = document.createDocumentFragment();
       for (let i = 0; i < state.cells.length; i++) {
         const [r, c] = E.toRC(state, i);
         const s = document.createElement('div');
-        s.className = 'socket';
+        s.className = E.isPeg(state, i) ? 'socket peg' : 'socket';
         s.style.setProperty('--x', c);
         s.style.setProperty('--y', r);
         this.sockets.push(s);
         frag.appendChild(s);
       }
-      for (const b of state.cells) {
-        if (!b) continue;
+      frag.appendChild(this.canvas);
+      state.cells.forEach((b, i) => {
+        if (!b) return;
+        const [r, c] = E.toRC(state, i);
         const el = document.createElement(this.interactive ? 'button' : 'div');
         el.className = 'ball';
         if (this.interactive) { el.type = 'button'; el.tabIndex = -1; }
@@ -204,14 +262,24 @@
         el.style.setProperty('--c', `var(--p${b.color})`);
         el.innerHTML = '<span class="orb"><span class="mark"></span></span>';
         this.balls.set(b.id, el);
+        this.motion.set(b.id, {
+          x: c, y: r, fx: c, fy: r, tx: c, ty: r, lx: c, ly: r, t0: 0, dur: 0, moving: false,
+          q: window.Glass ? window.Glass.randomTurn(Math.random) : null,
+          seed: Math.random(), hot: 0, frost: b.frost ? 1 : 0, thaw: 0, effects: [],
+        });
         frag.appendChild(el);
-      }
+      });
       this.el.appendChild(frag);
-      this.el.classList.add('no-anim');
       this.sync();
       this.refreshMarks();
-      // allow the browser to place balls before transitions switch back on
-      requestAnimationFrame(() => requestAnimationFrame(() => this.el.classList.remove('no-anim')));
+      if (opts.deal && !reducedMotion()) {
+        const ids = [...this.motion.keys()];
+        this.animateClass(ids, 'deal', (id) => {
+          const m = this.motion.get(id);
+          return (m.tx + m.ty) * 28;
+        }, 1000);
+      }
+      this.wake();
     }
 
     refreshMarks() {
@@ -220,10 +288,11 @@
       for (const [id, el] of this.balls) {
         const b = this.findBall(id);
         const mark = el.querySelector('.mark');
-        if (!b || !show) { mark.innerHTML = ''; continue; }
+        if (!b || !show || b.frost) { mark.innerHTML = ''; continue; }
         mark.className = 'mark' + (isLight(colors[b.color]) ? ' dark' : '');
         mark.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${SYMBOLS[b.color]}"/></svg>`;
       }
+      this.wake();
     }
 
     findBall(id) {
@@ -235,19 +304,27 @@
       return this.state.cells.findIndex((b) => b && b.id === id);
     }
 
+    // Send every marble to where the board says it belongs.
     sync() {
       const s = this.state;
+      const now = performance.now();
       const movable = this.interactive ? new Set(E.movableIndices(s)) : null;
       s.cells.forEach((b, i) => {
         if (!b) return;
         const el = this.balls.get(b.id);
+        const m = this.motion.get(b.id);
         const [r, c] = E.toRC(s, i);
-        el.style.setProperty('--x', c);
-        el.style.setProperty('--y', r);
+        if (m.tx !== c || m.ty !== r || Math.abs(m.x - c) + Math.abs(m.y - r) > 1e-4) {
+          const far = Math.abs(m.x - c) + Math.abs(m.y - r);
+          Object.assign(m, { fx: m.x, fy: m.y, tx: c, ty: r, t0: now, moving: true });
+          m.dur = reducedMotion() ? 1 : settings.speed * Math.max(0.45, Math.min(1, far));
+        }
+        el.classList.toggle('frosted', !!b.frost);
+        if (!b.frost && m.frost === 1 && !m.thaw) m.thaw = now;
         if (this.interactive) {
           const can = movable.has(i);
           el.classList.toggle('can', can);
-          el.setAttribute('aria-label', `${colorName(b.color)} marble, row ${r + 1}, column ${c + 1}${can ? ', can slide' : ''}`);
+          el.setAttribute('aria-label', `${b.frost ? 'Frosted' : colorName(b.color)} marble, row ${r + 1}, column ${c + 1}${can ? ', can slide' : ''}`);
           el.setAttribute('aria-disabled', String(!can));
         }
       });
@@ -256,14 +333,83 @@
         const idx = this.indexOf(this.cursorId);
         if (idx < 0 || !E.canPush(s, idx)) this.setCursor(null);
       }
+      this.wake();
     }
 
-    markMoving(moved) {
-      for (const m of moved) {
-        const el = this.balls.get(m.id);
-        el.classList.add('moving');
-        clearTimeout(el._mt);
-        el._mt = setTimeout(() => el.classList.remove('moving'), settings.speed + 60);
+    // ---------- movement: one loop drives both the glass and the plain finishes ----------
+    wake() {
+      if (this.running || !this.state) return;
+      this.running = true;
+      this.last = 0;
+      requestAnimationFrame((t) => this.step(t));
+    }
+
+    step(now) {
+      this.running = false;
+      if (!this.state || !this.el.offsetParent) return;
+      const dt = this.last ? Math.min(50, now - this.last) : 16;
+      let busy = false;
+      const still = reducedMotion();
+
+      light.x += (light.tx - light.x) * Math.min(1, dt * 0.008);
+      light.y += (light.ty - light.y) * Math.min(1, dt * 0.008);
+      if (this.useGlass && Math.abs(light.tx - light.x) + Math.abs(light.ty - light.y) > 0.004) busy = true;
+
+      const colors = this.useGlass ? paletteColors().map(hexRgb) : null;
+      const list = [];
+      for (const [id, m] of this.motion) {
+        const el = this.balls.get(id);
+        if (m.moving) {
+          const t = Math.max(0, Math.min(1, (now - m.t0) / m.dur));
+          // quick off the mark, then it drops into the socket with a small rock
+          const k = t >= 1 ? 1 : 1 + 1.9 * Math.pow(t - 1, 3) + 0.9 * Math.pow(t - 1, 2);
+          m.x = m.fx + (m.tx - m.fx) * k;
+          m.y = m.fy + (m.ty - m.fy) * k;
+          if (t >= 1) m.moving = false; else busy = true;
+        }
+        const dx = m.x - m.lx, dy = m.y - m.ly;
+        if (dx || dy) {
+          if (m.q) m.q = window.Glass.roll(m.q, dx, dy);
+          m.lx = m.x; m.ly = m.y;
+          el.style.setProperty('--x', m.x.toFixed(4));
+          el.style.setProperty('--y', m.y.toFixed(4));
+        } else if (!m.placed) {
+          el.style.setProperty('--x', m.x);
+          el.style.setProperty('--y', m.y);
+          m.placed = true;
+        }
+        if (m.thaw) {
+          m.frost = still ? 0 : Math.max(0.001, 1 - (now - m.thaw) / 650);
+          if (m.frost <= 0.001) { m.frost = 0; m.thaw = 0; } else busy = true;
+        }
+        if (!this.useGlass) continue;
+
+        const want = el.classList.contains('will-move') ? 1 : 0;
+        m.hot += (want - m.hot) * Math.min(1, dt * 0.02);
+        if (Math.abs(want - m.hot) > 0.01) busy = true; else m.hot = want;
+        let { x, y } = m, scale = 1, lift = 0, glow = m.hot * 0.28;
+        if (el.classList.contains('hint')) { glow += 0.3 + 0.3 * Math.sin(now / 220); busy = !still || busy; }
+        m.effects = m.effects.filter((fx) => now < fx.t0 + fx.dur);
+        for (const fx of m.effects) {
+          busy = true;
+          const t = (now - fx.t0) / fx.dur;
+          if (t < 0) { if (fx.type === 'deal') scale = 0; continue; }
+          const arc = Math.sin(Math.PI * t);
+          if (fx.type === 'cheer') { lift = arc * 0.24; scale = 1 + arc * 0.1; m.q = window.Glass.roll(m.q, 0.03, -0.02); }
+          if (fx.type === 'line-done') { glow += arc * 0.9; scale = 1 + arc * 0.05; }
+          if (fx.type === 'bump') x += Math.sin(t * Math.PI * 3) * 0.05 * (1 - t);
+          if (fx.type === 'deal') { lift = (1 - t) * (1 - t) * 0.7; scale = Math.min(1, 0.4 + t * 1.4); }
+        }
+        const b = this.findBall(id);
+        if (scale > 0) list.push({ x, y, scale, lift, rgb: colors[b.color], seed: m.seed, q: m.q, glow, frost: m.frost, dim: 0 });
+      }
+      if (this.useGlass) {
+        this.glass.draw(list, { rows: this.state.rows, cols: this.state.cols, pitch: this.pitch, pad: PAD, light: [light.x, light.y], tray: trayRgb });
+      }
+      if (busy) {
+        this.last = now;
+        this.running = true;
+        requestAnimationFrame((t) => this.step(t));
       }
     }
 
@@ -300,62 +446,122 @@
       Sfx.tick();
     }
 
-    previewLine(idx) {
-      this.clearPreview();
-      if (idx < 0 || !E.canPush(this.state, idx)) return;
+    // Every marble that would roll if the one at idx were pushed, nearest the hand first.
+    lineFrom(idx) {
       const s = this.state;
+      if (idx < 0 || !E.canPush(s, idx)) return [];
       const [r, c] = E.toRC(s, idx);
       const [hr, hc] = E.toRC(s, s.hole);
       const step = r === hr ? Math.sign(hc - c) : Math.sign(hr - r) * s.cols;
-      for (let k = idx; k !== s.hole; k += step) {
-        const b = s.cells[k];
-        if (b) this.balls.get(b.id).classList.add('will-move');
-      }
+      const ids = [];
+      for (let k = idx; k !== s.hole; k += step) ids.push(s.cells[k].id);
+      return ids;
+    }
+
+    previewLine(idx) {
+      this.clearPreview();
+      for (const id of this.lineFrom(idx)) this.balls.get(id).classList.add('will-move');
+      this.wake();
     }
 
     clearPreview() {
       for (const el of this.el.querySelectorAll('.will-move')) el.classList.remove('will-move');
+      this.wake();
+    }
+
+    showHint(idx) {
+      this.clearHint();
+      const line = this.lineFrom(idx);
+      if (line.length) this.balls.get(line[0]).classList.add('hint');
+      this.sockets[this.state.hole].classList.add('hint-to');
+      this.wake();
+    }
+
+    clearHint() {
+      for (const el of this.el.querySelectorAll('.hint, .hint-to')) el.classList.remove('hint', 'hint-to');
     }
 
     animateClass(ids, cls, delayFn, duration) {
+      const length = { cheer: 620, 'line-done': 560, bump: 260, deal: 380 }[cls];
+      const now = performance.now();
       ids.forEach((id, n) => {
         const el = this.balls.get(id);
         if (!el) return;
-        el.style.setProperty('--d', `${delayFn ? delayFn(id, n) : 0}ms`);
+        const delay = delayFn ? delayFn(id, n) : 0;
+        if (this.useGlass) {
+          this.motion.get(id).effects.push({ type: cls, t0: now + delay, dur: length });
+          return;
+        }
+        el.style.setProperty('--d', `${delay}ms`);
         el.classList.remove(cls);
         void el.offsetWidth;
         el.classList.add(cls);
         setTimeout(() => el.classList.remove(cls), duration);
       });
+      this.wake();
     }
 
+    // Press a marble and it follows your finger toward the gap, taking its line
+    // with it. A tap pushes; letting go early rolls it back.
     bindPointer() {
       let start = null;
+      const along = (e) => {
+        const dx = (e.clientX - start.x) / this.pitch;
+        const dy = (e.clientY - start.y) / this.pitch;
+        return dx * start.dir[0] + dy * start.dir[1];
+      };
       this.el.addEventListener('pointerdown', (e) => {
         if (e.button !== 0) return;
         Sfx.unlock();
         const ballEl = e.target.closest('.ball');
         try { this.el.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
-        start = { x: e.clientX, y: e.clientY, id: ballEl ? Number(ballEl.dataset.id) : null, pid: e.pointerId };
+        start = { x: e.clientX, y: e.clientY, id: ballEl ? Number(ballEl.dataset.id) : null, pid: e.pointerId, line: [], dir: [0, 0], far: 0, d: 0, v: 0, t: e.timeStamp };
+        if (start.id == null || !this.canDrag()) return;
+        const idx = this.indexOf(start.id);
+        start.line = this.lineFrom(idx);
+        if (!start.line.length) return;
+        const [r, c] = E.toRC(this.state, idx);
+        const [hr, hc] = E.toRC(this.state, this.state.hole);
+        start.dir = [Math.sign(hc - c), Math.sign(hr - r)];
       });
-      this.el.addEventListener('pointerup', (e) => {
+      this.el.addEventListener('pointermove', (e) => {
         if (!start || e.pointerId !== start.pid) return;
-        const dx = e.clientX - start.x;
-        const dy = e.clientY - start.y;
-        const dist = Math.hypot(dx, dy);
-        const pitch = parseFloat(getComputedStyle(this.el).getPropertyValue('--pitch')) || 60;
-        if (dist > Math.max(18, pitch * 0.3) && this.onSwipe) {
-          const dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up');
-          this.onSwipe(dir);
-        } else if (start.id != null && this.onPush) {
-          this.onPush(this.indexOf(start.id));
+        start.far = Math.max(start.far, Math.hypot(e.clientX - start.x, e.clientY - start.y));
+        if (!start.line.length || start.far < 5) return;
+        const d = clamp(along(e), 0, 1);
+        const gap = Math.max(1, e.timeStamp - start.t);
+        start.v = start.v * 0.6 + ((d - start.d) / gap) * 0.4;
+        start.d = d;
+        start.t = e.timeStamp;
+        for (const id of start.line) {
+          const m = this.motion.get(id);
+          m.moving = false;
+          m.x = m.tx + start.dir[0] * d;
+          m.y = m.ty + start.dir[1] * d;
         }
-        start = null;
+        this.wake();
       });
-      this.el.addEventListener('pointercancel', () => { start = null; });
+      const finish = (e, cancelled) => {
+        if (!start || e.pointerId !== start.pid) return;
+        const s = start;
+        start = null;
+        const dx = e.clientX - s.x;
+        const dy = e.clientY - s.y;
+        if (cancelled) { this.sync(); return; }
+        if (s.far < 8) {
+          if (s.id != null && this.onPush) this.onPush(this.indexOf(s.id));
+        } else if (s.d > 0.02) {
+          if (s.d > 0.42 || (s.v > 0.0022 && s.d > 0.1)) this.onPush(this.indexOf(s.id));
+        } else if (Math.hypot(dx, dy) > Math.max(18, this.pitch * 0.3) && this.onSwipe) {
+          this.onSwipe(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up'));
+        }
+        this.sync();
+      };
+      this.el.addEventListener('pointerup', (e) => finish(e, false));
+      this.el.addEventListener('pointercancel', (e) => finish(e, true));
       this.el.addEventListener('click', (e) => e.preventDefault());
       this.el.addEventListener('pointerover', (e) => {
-        if (e.pointerType !== 'mouse') return;
+        if (e.pointerType !== 'mouse' || start) return;
         const ballEl = e.target.closest('.ball');
         if (ballEl) this.previewLine(this.indexOf(Number(ballEl.dataset.id)));
       });
@@ -363,12 +569,25 @@
     }
   }
 
+  // The window reflected in the glass leans a little toward the pointer.
+  window.addEventListener('pointermove', (e) => {
+    if (e.pointerType !== 'mouse' || reducedMotion() || settings.ballStyle !== 'glass') return;
+    light.tx = (e.clientX / innerWidth - 0.5) * 1.1;
+    light.ty = (0.5 - e.clientY / innerHeight) * 0.8;
+    const view = app.screen === 'game' ? gameView : demo.view;
+    if (view) view.wake();
+  }, { passive: true });
+
   // ====================================================================
   // Apply settings
   // ====================================================================
   const systemDark = window.matchMedia('(prefers-color-scheme: dark)');
   function resolvedSkin() {
     if (settings.skin !== 'auto') return settings.skin;
+    // each Journey world has its own room
+    if (app.screen === 'game' ? game && game.level : app.mode === 'journey') {
+      return WORLDS[LEVELS[(game && game.level || journey.at) - 1].world].skin;
+    }
     return systemDark.matches ? 'smoke' : 'daylight';
   }
   function applySkin() {
@@ -376,6 +595,9 @@
     root.dataset.skin = skin;
     const meta = $('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', THEME_COLOR[skin]);
+    trayRgb = hexRgb(getComputedStyle(root).getPropertyValue('--tray').trim() || '#0b0d10').map((v) => Math.pow(v, 2.2));
+    if (gameView) gameView.wake();
+    if (demo.view) demo.view.wake();
   }
   function applyPalette() {
     paletteColors().forEach((c, i) => root.style.setProperty(`--p${i}`, c));
@@ -386,11 +608,15 @@
   function applyAll() {
     applySkin();
     applyPalette();
-    root.dataset.balls = settings.ballStyle;
+    if (gameView) gameView.applyFinish();
+    if (demo.view) demo.view.applyFinish();
+    const glassFailed = settings.ballStyle === 'glass' && gameView && !gameView.useGlass;
+    root.dataset.balls = glassFailed ? 'glossy' : settings.ballStyle;
     root.style.setProperty('--speed', `${settings.speed}ms`);
     root.dataset.motion = settings.reducedMotion ? 'reduced' : 'full';
     Sfx.setEnabled(settings.sound);
     Sfx.setVolume(settings.volume / 100);
+    syncMusic();
     if (game) { applyGoalToGame(); updateRails(); layoutGame(); }
     if (app.screen === 'home') refreshHome();
   }
@@ -399,7 +625,7 @@
   // ====================================================================
   // Screens & overlays
   // ====================================================================
-  const app = { screen: 'home', mode: 'classic', size: { rows: 5, cols: 5, custom: false }, overlays: [], lastFocus: [] };
+  const app = { screen: 'home', mode: 'journey', size: { rows: 5, cols: 5, custom: false }, overlays: [], lastFocus: [] };
 
   function showScreen(name) {
     app.screen = name;
@@ -407,6 +633,8 @@
     $('#screen-game').hidden = name !== 'game';
     if (name === 'home') { refreshHome(); startDemo(); }
     else stopDemo();
+    applySkin();
+    syncMusic();
   }
 
   function topOverlay() { return app.overlays[app.overlays.length - 1] || null; }
@@ -457,7 +685,7 @@
   // Home
   // ====================================================================
   const SIZE_KEYS = SIZES.map(([r, c]) => `${r}x${c}`).concat('custom');
-  const MODE_ORDER = ['classic', 'rush', 'daily', 'zen'];
+  const MODE_ORDER = ['journey', 'classic', 'rush', 'daily', 'zen'];
 
   function bindHome() {
     $('#size-prev').addEventListener('click', () => cycleSize(-1));
@@ -474,6 +702,13 @@
 
   function cycleSize(dir) {
     if (app.mode === 'daily') { Sfx.bump(); return; }
+    if (app.mode === 'journey') {
+      const n = journey.at + dir;
+      if (n < 1 || n > LEVELS.length || !levelOpen(n)) { Sfx.bump(); return; }
+      pickLevel(n);
+      Sfx.tick();
+      return;
+    }
     const cur = app.size.custom ? 'custom' : `${app.size.rows}x${app.size.cols}`;
     let i = SIZE_KEYS.indexOf(cur);
     const next = clamp((i < 0 ? 2 : i) + dir, 0, SIZE_KEYS.length - 1);
@@ -484,11 +719,19 @@
     Sfx.tick();
   }
 
+  function pickLevel(n) {
+    journey.at = n;
+    saveJourney();
+    refreshHome();
+    applySkin();
+  }
+
   function setMode(mode) {
     app.mode = mode;
     $(`#mode-${mode}`).checked = true;
     store.set('mode', mode);
     refreshHome();
+    applySkin();
   }
 
   function cycleMode(dir) {
@@ -499,7 +742,7 @@
   }
 
   function homeSize() {
-    return app.mode === 'daily' ? { rows: 5, cols: 5 } : app.size;
+    return app.mode === 'daily' || app.mode === 'journey' ? { rows: 5, cols: 5 } : app.size;
   }
 
   function refreshHome() {
@@ -509,12 +752,23 @@
     const cur = app.size.custom ? 'custom' : `${app.size.rows}x${app.size.cols}`;
     const idx = SIZE_KEYS.indexOf(cur);
 
-    $('#size-value').textContent = key;
-    $('#size-prev').disabled = daily || idx <= 0;
-    $('#size-next').disabled = daily || idx >= SIZE_KEYS.length - 1;
+    const trip = app.mode === 'journey';
+    $('#size-label').textContent = trip ? 'Level' : 'Board';
+    $('#size-value').textContent = trip ? journey.at : key;
+    $('#size-prev').disabled = trip ? journey.at <= 1 : daily || idx <= 0;
+    $('#size-next').disabled = trip ? journey.at >= LEVELS.length || !levelOpen(journey.at + 1) : daily || idx >= SIZE_KEYS.length - 1;
+    $('#size-prev').setAttribute('aria-label', trip ? 'Previous level' : 'Smaller board');
+    $('#size-next').setAttribute('aria-label', trip ? 'Next level' : 'Bigger board');
+    $('#btn-levels').hidden = !trip;
     $('#size-row').classList.toggle('locked', daily);
-    $('#size-custom').hidden = daily || !app.size.custom;
+    $('#size-custom').hidden = daily || trip || !app.size.custom;
     if (app.size.custom) { $('#custom-rows').value = app.size.rows; $('#custom-cols').value = app.size.cols; }
+
+    const solvedLevels = Object.keys(journey.done).length;
+    const here = LEVELS[journey.at - 1];
+    $('#best-journey').textContent = solvedLevels
+      ? `${solvedLevels} of ${LEVELS.length} solved · ${totalStars()} of ${LEVELS.length * 3} stars`
+      : `World ${here.world + 1}: ${WORLDS[here.world].name}`;
 
     // a short record line under the selected mode
     const rec = stats.bySize[key];
@@ -535,7 +789,7 @@
     const btn = $('#btn-continue');
     if (saved && saved.mode !== 'rush' && !(game && app.screen === 'game')) {
       btn.hidden = false;
-      $('#continue-meta').textContent = `${MODES[saved.mode].name} · ${sizeKey(saved.board.rows, saved.board.cols)} · ${saved.moves} moves · ${fmtTime(saved.elapsed)}`;
+      $('#continue-meta').textContent = `${saved.level ? `Level ${saved.level}` : `${MODES[saved.mode].name} · ${sizeKey(saved.board.rows, saved.board.cols)}`} · ${saved.moves} ${saved.moves === 1 ? 'move' : 'moves'}`;
     } else btn.hidden = true;
 
     if (app.screen === 'home') syncDemoSize();
@@ -552,7 +806,9 @@
 
   function syncDemoSize() {
     const { rows, cols } = homeSize();
-    if (!demo.view) demo.view = new BoardView($('#demo-board'));
+    if (!demo.view) { demo.view = new BoardView($('#demo-board')); demo.view.applyFinish(); }
+    const kind = app.mode === 'journey' ? 'journey' : 'plain';
+    if (demo.kind !== kind) { demo.kind = kind; demo.rows = 0; }
     if (demo.rows !== rows || demo.cols !== cols) {
       demo.rows = rows;
       demo.cols = cols;
@@ -573,10 +829,8 @@
     const w = rect.width * 0.86;
     const h = (rect.height - capH) * 0.86;
     const pitch = Math.floor(clamp(Math.min(w / (demo.cols + 0.5), h / (demo.rows + 0.5)), 22, 104));
-    const board = $('#demo-board');
-    board.classList.add('no-anim');
     $('#demo-device').style.setProperty('--pitch', pitch + 'px');
-    requestAnimationFrame(() => requestAnimationFrame(() => board.classList.remove('no-anim')));
+    demo.view.setPitch(pitch);
   }
 
   // Build a scrambled board by walking away from a solved one, and queue the
@@ -585,7 +839,12 @@
     const { rows, cols } = demo;
     // alternate rows / columns on square boards; wide boards only sort by rows
     demo.axis = rows === cols && !fresh && demo.axis === 'rows' ? 'cols' : 'rows';
-    const s = E.createSolved(rows, cols, demo.axis);
+    // on the Journey menu it also paints pictures, which is where that mode goes
+    const pictures = ['70707/00000/00000/70007/7707.', '44444/48484/44444/48884/4444.', '22222/27772/27272/27772/2222.'];
+    demo.round = fresh ? 0 : (demo.round || 0) + 1;
+    const picture = demo.kind === 'journey' && demo.round % 2 === 0 ? pictures[(demo.round / 2) % 3] : null;
+    const s = picture ? E.fromText(picture, true) : E.createSolved(rows, cols, demo.axis);
+    demo.picture = !!picture;
     const steps = Math.round(clamp(rows * cols * 0.55, 8, 22));
     const back = [];
     let last = -1;
@@ -599,7 +858,7 @@
     demo.queue = back.reverse();
     demo.view.build(s);
     demo.phase = 'solve';
-    demoCaption('Sort each row, or each column, into one colour.');
+    demoCaption(picture ? 'Push marbles into the gap until they make the picture.' : 'Sort each row, or each column, into one colour.');
     scheduleDemo(900);
   }
 
@@ -616,8 +875,7 @@
     if (demo.phase === 'solve') {
       const idx = demo.queue.shift();
       const res = E.push(s, idx);
-      demo.view.markMoving(res.moved);
-      demo.view.sync();
+            demo.view.sync();
       if (!demo.queue.length) {
         demo.phase = 'solved';
         const ids = [];
@@ -628,7 +886,7 @@
             return (r + c) * 45;
           }, 1400);
         }
-        demoCaption(demo.axis === 'cols'
+        demoCaption(demo.picture ? '<b>Solved.</b> Some levels are pictures.' : demo.axis === 'cols'
           ? '<b>Solved by columns.</b> Each column holds one colour.'
           : '<b>Solved by rows.</b> Each row holds one colour.');
         scheduleDemo(2600);
@@ -665,6 +923,7 @@
 
   // Which lines count as finished. Columns only make sense on square boards.
   function goalFor(mode, rows, cols) {
+    if (mode === 'journey') return 'any';
     if (rows !== cols) return 'rows';
     if (mode === 'daily') return 'any';
     return settings.goal;
@@ -679,14 +938,39 @@
     return E.scramble(E.createSolved(rows, cols), Math.random, amount, goal);
   }
 
+  function dealLevel(n) {
+    const l = LEVELS[n - 1];
+    const board = E.fromText(l.start, false);
+    if (l.goal) board.target = E.fromText(l.goal, true).target;
+    (l.frost || []).forEach((i) => { board.cells[i].frost = true; });
+    return board;
+  }
+
+  const starsForLevel = (n, moves, hinted) => {
+    const { par } = LEVELS[n - 1];
+    // frost means finding out as you go, so it gets a little slack
+    const top = par + (LEVELS[n - 1].frost ? 2 : 0);
+    if (moves <= top && !hinted) return 3;
+    return moves <= par * 2 + 1 ? 2 : 1;
+  };
+  const totalStars = () => Object.values(journey.done).reduce((a, d) => a + d.stars, 0);
+
   function newGame(mode, opts = {}) {
     const daily = mode === 'daily';
+    if (mode === 'journey') {
+      opts = { level: opts.level || journey.at, board: dealLevel(opts.level || journey.at) };
+      journey.at = opts.level;
+      saveJourney();
+    }
     const rows = daily ? 5 : (opts.board ? opts.board.rows : opts.rows || app.size.rows);
     const cols = daily ? 5 : (opts.board ? opts.board.cols : opts.cols || app.size.cols);
     const goal = goalFor(mode, rows, cols);
     const board = opts.board ? E.clone(opts.board) : makeBoard(mode, rows, cols, goal, 0);
     game = {
       mode, rows, cols, goal,
+      level: opts.level || null,
+      hinted: false,
+      plan: null,
       initial: E.serialize(board),
       state: board,
       moves: 0,
@@ -701,9 +985,9 @@
       rush: mode === 'rush' ? { timeLeft: settings.rushSeconds * 1000, boards: 0, points: 0, level: 0, boardStart: 0 } : null,
     };
     if (mode !== 'rush') { stats.played++; saveStats(); }
-    startBoard();
     showScreen('game');
-    layoutGame();
+    startBoard(true);
+    if (game.level === 1 && !journey.done[1]) setTimeout(() => showHint(true), 900);
     if (mode === 'rush') rushCountdown();
   }
 
@@ -719,6 +1003,9 @@
     const board = E.deserialize(saved.board);
     game = {
       mode: saved.mode, rows: board.rows, cols: board.cols, goal: goalFor(saved.mode, board.rows, board.cols),
+      level: saved.level || null,
+      hinted: !!saved.hinted,
+      plan: null,
       initial: saved.initial,
       state: board,
       moves: saved.moves,
@@ -730,24 +1017,33 @@
       lastDone: {},
       rush: null,
     };
-    startBoard();
     showScreen('game');
-    layoutGame();
+    startBoard(true);
     toast('Welcome back');
   }
 
-  function startBoard() {
-    gameView.build(game.state);
+  function startBoard(deal) {
+    gameView.build(game.state, { deal });
     game.lastDone = currentDone();
-    $('#hud-mode').textContent = MODES[game.mode].name;
+    const level = game.level ? LEVELS[game.level - 1] : null;
+    const world = level ? WORLDS[level.world] : null;
+    $('#hud-mode').textContent = level ? `Level ${game.level}` : MODES[game.mode].name;
     updateGoalLabel();
-    $('#pause-sub').textContent = `${MODES[game.mode].name} · ${sizeKey(game.rows, game.cols)}`;
+    $('#pause-sub').textContent = level ? `Level ${game.level} · ${world.name}` : `${MODES[game.mode].name} · ${sizeKey(game.rows, game.cols)}`;
+    $('#pause-new-label').textContent = level ? 'All levels' : 'New board';
+    $('#stat-par').hidden = !level;
+    if (level) $('#val-par').textContent = level.par;
+    $('#btn-hint').hidden = !level;
+    $('#btn-new').hidden = !!level;
+    $('#rule').hidden = !(level && level.place < 3);
+    if (level) $('#rule').textContent = world.rule;
+    renderPicture(level);
     const zen = game.mode === 'zen';
     const rush = game.mode === 'rush';
-    $('#stat-time').hidden = zen;
+    $('#stat-time').hidden = zen || !!level;
     $('#stat-time-label').textContent = rush ? 'Clock' : 'Time';
     $('#stat-score').hidden = !rush;
-    $('#stat-lines').hidden = false;
+    $('#stat-lines-label').textContent = game.state.target ? 'Rows' : 'Lines';
     $('#rush-bar').hidden = !rush;
     $('#btn-new').disabled = game.mode === 'daily';
     $('#pause-veil').hidden = true;
@@ -757,11 +1053,55 @@
   }
 
   function updateGoalLabel() {
+    if (game.level) {
+      const l = LEVELS[game.level - 1];
+      $('#hud-sub').textContent = `${WORLDS[l.world].name}${l.name ? ` · ${l.name}` : ''}`;
+      return;
+    }
     const axes = E.goalAxes(game.state, game.goal);
     const goalText = axes.length === 2 ? 'rows or columns' : axes[0] === 'cols' ? 'columns' : 'rows';
     $('#hud-sub').textContent = game.mode === 'daily'
       ? `${todayKey()} · ${sizeKey(game.rows, game.cols)} · ${goalText}`
       : `${sizeKey(game.rows, game.cols)} · ${goalText}`;
+  }
+
+  // Picture levels show what to make beside the board.
+  function renderPicture(level) {
+    const card = $('#picture');
+    card.hidden = !(level && level.goal);
+    if (card.hidden) return;
+    const rows = level.goal.split('/');
+    const grid = $('#picture-grid');
+    grid.style.setProperty('--n', rows[0].length);
+    grid.innerHTML = rows.join('').split('').map((ch) =>
+      ch === '.' ? '<i class="gap"></i>' : ch === '#' ? '<i class="peg"></i>' : `<i style="--c:var(--p${ch})"></i>`).join('');
+    const names = rows.map((r) => r.split('').map((ch) => (ch === '.' ? 'gap' : ch === '#' ? 'peg' : colorName(ch))).join(', ')).join('; ');
+    grid.setAttribute('aria-label', `Picture to make: ${level.name}. ${names}`);
+  }
+
+  // ---------- hints ----------
+  // Ask the solver for the shortest way from here. If that is too far to see,
+  // fall back to a way that certainly works: back to the start, then the known path.
+  function showHint(free) {
+    if (!game || !game.level || game.done || game.paused || app.overlays.length) return;
+    const plan = game.plan;
+    let idx;
+    if (plan && plan.length) idx = plan[0];
+    else {
+      let path = E.solve(game.state, game.goal, 60000);
+      if (!path) path = game.history.slice().reverse().concat(LEVELS[game.level - 1].path);
+      game.plan = path;
+      idx = path[0];
+    }
+    if (!free) game.hinted = true;
+    game.guided = free;
+    gameView.showHint(idx);
+    const b = game.state.cells[idx];
+    if (b) {
+      const [r, c] = E.toRC(game.state, idx);
+      announce(`Hint: push the ${b.frost ? 'frosted' : colorName(b.color)} marble in row ${r + 1}, column ${c + 1}`);
+    }
+    if (!free) Sfx.tick();
   }
 
   // The goal setting applies straight away, including to a board in progress.
@@ -792,6 +1132,8 @@
       return false;
     }
     const res = E.push(game.state, idx);
+    // a push that follows the hint keeps the plan; anything else needs a fresh look
+    if (game.plan) { if (game.plan[0] === idx) game.plan.shift(); else game.plan = null; }
     game.history.push(res.prevHole);
     if (game.history.length > 2000) game.history.shift();
     game.future = [];
@@ -802,28 +1144,39 @@
   function afterMove(res, delta) {
     game.moves = Math.max(0, game.moves + delta);
     if (!game.started) { game.started = true; }
-    gameView.markMoving(res.moved);
+    gameView.clearHint();
+    let melted = 0;
+    for (const m of res.moved) {
+      const b = game.state.cells[m.to];
+      if (b && b.frost) { delete b.frost; melted++; }
+    }
+    if (melted) { Sfx.melt(melted); gameView.refreshMarks(); }
     gameView.sync();
-    Sfx.slide(res.moved.length);
+    Sfx.slide(res.moved.length, reducedMotion() ? 0 : settings.speed);
     haptic(6);
     pulseStat('#val-moves');
     checkLines();
     updateHud();
     if (E.isSolved(game.state, game.goal)) onSolved();
-    else scheduleSave();
+    else {
+      scheduleSave();
+      if (game.guided) setTimeout(() => showHint(true), 420);
+    }
   }
 
   function undo() {
     if (!game || game.done || game.locked || game.paused || !game.history.length) return;
     const prevHole = game.history.pop();
+    game.plan = null;
     const res = E.push(game.state, prevHole);
     game.future.push(res.prevHole);
-    afterMove(res, settings.undoCost ? 1 : -1);
+    afterMove(res, settings.undoCost && !game.level ? 1 : -1);
   }
 
   function redo() {
     if (!game || game.done || game.locked || game.paused || !game.future.length) return;
     const idx = game.future.pop();
+    game.plan = null;
     const res = E.push(game.state, idx);
     game.history.push(res.prevHole);
     afterMove(res, 1);
@@ -834,13 +1187,7 @@
     if (settings.arrows === 'gap') dir = { up: 'down', down: 'up', left: 'right', right: 'left' }[dir];
     let idx;
     if (whole) {
-      const [hr, hc] = E.toRC(game.state, game.state.hole);
-      const s = game.state;
-      if (dir === 'up') idx = (s.rows - 1) * s.cols + hc;
-      else if (dir === 'down') idx = hc;
-      else if (dir === 'left') idx = hr * s.cols + s.cols - 1;
-      else idx = hr * s.cols;
-      if (idx === s.hole) idx = -1;
+      idx = E.farthestForDirection(game.state, dir);
     } else idx = E.indexForDirection(game.state, dir);
     if (doPush(idx, 'key') && gameView.cursorId != null) gameView.sync();
   }
@@ -881,7 +1228,8 @@
   function updateRails() {
     if (!game) return;
     const axes = E.goalAxes(game.state, game.goal);
-    const show = settings.rails;
+    // while marbles are frosted, the bars would give their colours away
+    const show = settings.rails && !game.state.cells.some((b) => b && b.frost);
     const rowsRail = $('#rail-rows');
     const colsRail = $('#rail-cols');
     rowsRail.hidden = !(show && axes.includes('rows'));
@@ -895,7 +1243,7 @@
       status.forEach((st, i) => {
         const pip = rail.children[i];
         pip.style.setProperty('--p', st.need ? (st.count / st.need).toFixed(3) : 0);
-        pip.style.setProperty('--c', st.color >= 0 ? `var(--p${st.color})` : 'var(--muted)');
+        pip.style.setProperty('--c', st.color >= 0 ? `var(--p${st.color})` : game.state.target ? 'var(--accent)' : 'var(--muted)');
         pip.classList.toggle('done', st.done);
       });
     };
@@ -936,6 +1284,7 @@
   function frame(t) {
     const dt = lastFrame ? Math.min(250, t - lastFrame) : 0;
     lastFrame = t;
+    pollPad(t);
     if (game && app.screen === 'game' && !game.paused && !game.done && !game.locked && game.started && !app.overlays.length) {
       if (game.mode === 'rush') {
         game.rush.timeLeft -= dt;
@@ -961,7 +1310,7 @@
   function saveGame() {
     if (!game || game.done || game.mode === 'rush' || game.moves === 0) return;
     store.set('save', {
-      mode: game.mode, goal: game.goal, initial: game.initial, day: todayKey(),
+      mode: game.mode, level: game.level, hinted: game.hinted, goal: game.goal, initial: game.initial, day: todayKey(),
       board: E.serialize(game.state), moves: game.moves, elapsed: game.elapsed,
       history: game.history.slice(-400),
     });
@@ -999,13 +1348,15 @@
     game.history = [];
     game.future = [];
     game.paused = false;
-    startBoard();
+    game.plan = null;
+    startBoard(true);
     saveGame();
-    toast('Board reset');
+    if (game.guided) setTimeout(() => showHint(true), 900);
   }
 
   async function requestNewBoard() {
     if (!game || game.mode === 'daily') return;
+    if (game.level) { openMap(); return; }
     if (game.mode === 'rush') {
       const ok = await confirmAction({ title: 'Start a new run?', text: 'Your current Rush score will be lost.', yes: 'New run' });
       if (ok) newGame('rush', { rows: game.rows, cols: game.cols });
@@ -1049,6 +1400,8 @@
       }, 1400);
       burst();
     }
+    solvedState.cells.forEach((b) => { if (b) delete b.frost; });
+    gameView.sync();
     Sfx.win();
     haptic([20, 40, 20]);
     announce('Solved!');
@@ -1062,6 +1415,8 @@
       setTimeout(() => { if (game && game.mode === 'zen' && app.screen === 'game') newGame('zen', { rows: game.rows, cols: game.cols }); }, 1600);
       return;
     }
+
+    if (game.level) { levelSolved(); return; }
 
     const sc = E.scoreFor({ rows: game.rows, cols: game.cols, moves: game.moves, seconds });
     const stars = E.starsFor({ rows: game.rows, cols: game.cols, moves: game.moves });
@@ -1096,6 +1451,8 @@
     saveStats();
 
     setTimeout(() => {
+      $('#win-retry-label').textContent = 'Replay this board';
+      $('#win-quit-label').textContent = 'Main menu';
       $('#win-title').textContent = stars === 3 ? 'Flawless' : stars === 2 ? 'Solved' : 'Done';
       $('#win-sub').textContent = `${MODES[game.mode].name} · ${key}` + (game.mode === 'daily' ? ` · streak ${stats.streak}` : '');
       $('#win-stars').innerHTML = [0, 1, 2].map((i) => `<span class="${i < stars ? 'on' : ''}" style="--i:${i}"></span>`).join('');
@@ -1109,6 +1466,77 @@
       $('#win-next-label').textContent = game.mode === 'daily' ? 'Play Classic' : 'Next board';
       openOverlay('ov-win');
     }, reducedMotion() ? 200 : 950);
+  }
+
+  function levelSolved() {
+    const n = game.level;
+    const l = LEVELS[n - 1];
+    const stars = starsForLevel(n, game.moves, game.hinted);
+    const old = journey.done[n];
+    const first = !old;
+    journey.done[n] = { stars: Math.max(stars, old ? old.stars : 0), moves: Math.min(game.moves, old ? old.moves : Infinity) };
+    stats.solved++;
+    stats.moves += game.moves;
+    stats.seconds += Math.round(game.elapsed / 1000);
+    saveStats();
+    if (n < LEVELS.length) journey.at = n + 1;
+    saveJourney();
+
+    const world = WORLDS[l.world];
+    const from = LEVELS.findIndex((x) => x.world === l.world) + 1;
+    const left = world.levels.filter((_, i) => !journey.done[from + i]).length;
+    const everything = Object.keys(journey.done).length === LEVELS.length;
+    const won = game;
+    setTimeout(() => {
+      if (game !== won) return;
+      $('#win-title').textContent = everything && first ? 'Every level solved' : !left && first ? `${world.name} complete` : stars === 3 ? 'Perfect' : l.name || 'Solved';
+      $('#win-sub').textContent = `Level ${n} · ${world.name}`;
+      $('#win-stars').innerHTML = [0, 1, 2].map((i) => `<span class="${i < stars ? 'on' : ''}" style="--i:${i}"></span>`).join('');
+      const fig = (label, value, hi) => `<div class="fig${hi ? ' best' : ''}"><span>${label}</span><b>${value}</b></div>`;
+      $('#win-figures').innerHTML = fig('Your moves', game.moves, stars === 3) + fig('Fewest possible', l.par) + fig('Your best', journey.done[n].moves);
+      const slack = l.frost ? l.par + 2 : l.par;
+      $('#win-break').innerHTML = stars === 3 ? '' : `<p>${game.hinted ? `Finish without a hint in ${slack} moves for the third marble.` : stars === 2 ? `Finish in ${slack} moves for the third marble.` : `Finish in ${l.par * 2 + 1} moves for the second marble, or ${slack} for all three.`}</p>`;
+      $('#win-next-label').textContent = n < LEVELS.length ? 'Next level' : 'All levels';
+      $('#win-retry-label').textContent = 'Try again';
+      $('#win-quit-label').textContent = 'Main menu';
+      openOverlay('ov-win');
+    }, reducedMotion() ? 300 : l.goal ? 1500 : 1050);
+  }
+
+  // ---------- level map ----------
+  function openMap() {
+    renderMap();
+    if (game && !game.done && !game.paused) pauseGame(false);
+    openOverlay('ov-map', '.level.at');
+    const at = $('#ov-map .level.at');
+    if (at) at.scrollIntoView({ block: 'center' });
+  }
+
+  function renderMap() {
+    let n = 0;
+    $('#map-total').textContent = `${totalStars()} of ${LEVELS.length * 3} stars`;
+    $('#map-body').innerHTML = WORLDS.map((w, wi) => {
+      const skin = SKINS.find((k) => k.id === w.skin);
+      const marbles = w.levels.map((l) => {
+        n++;
+        const d = journey.done[n];
+        const open = levelOpen(n) || !!d;
+        const cls = ['level', d ? 'done' : '', n === journey.at ? 'at' : '', l.goal ? 'pic' : ''].join(' ');
+        const label = `Level ${n}${l.name ? `, ${l.name}` : ''}, ${d ? `solved in ${d.moves}, ${d.stars} of 3 stars` : open ? `fewest possible ${l.par} moves` : 'locked'}`;
+        return `<button class="${cls}" data-level="${n}" style="--c:var(--p${(n - 1) % 7})" ${open ? '' : 'disabled'} aria-label="${label}">
+          <span class="level-marble">${n}</span><span class="level-stars">${[1, 2, 3].map((i) => `<i class="${d && d.stars >= i ? 'on' : ''}"></i>`).join('')}</span></button>`;
+      }).join('');
+      return `<section class="world" style="--w-bg:${skin.bg};--w-tray:${skin.tray};--w-edge:${skin.edge}">
+        <h3>${wi + 1}. ${w.name}</h3><p>${w.rule}</p><div class="track">${marbles}</div></section>`;
+    }).join('');
+  }
+
+  async function goToLevel(n) {
+    closeOverlay('ov-map');
+    while (app.overlays.length) closeOverlay();
+    if (app.mode !== 'journey') setMode('journey');
+    store.del('save');
+    newGame('journey', { level: n });
   }
 
   // ---------- rush ----------
@@ -1171,7 +1599,7 @@
       r.boardStart = 0;
       game.locked = false;
       lastFrame = 0;
-      startBoard();
+      startBoard(true);
     }, reducedMotion() ? 300 : 1000);
   }
 
@@ -1193,6 +1621,7 @@
     $('#win-figures').innerHTML = fig('Boards', r.boards) + fig('Score', fmtNum(r.points), isBest && prev) + fig('Best', fmtNum(Math.max(r.points, prev ? prev.score : 0)));
     $('#win-break').innerHTML = `<div><span>Boards get harder after every solve. Each solve adds ${Math.round(game.rows * game.cols * 0.6)} seconds.</span></div>`;
     $('#win-next-label').textContent = 'New run';
+    $('#win-retry-label').textContent = 'Try again';
     openOverlay('ov-win');
   }
 
@@ -1201,16 +1630,21 @@
     if (!game || app.screen !== 'game') return;
     const stage = $('#stage');
     const rect = stage.getBoundingClientRect();
+    const gapPx = 14;
+    const under = $('#rule').hidden ? 0 : $('#rule').offsetHeight + gapPx;
+    // the picture sits beside the board, or above it on a narrow screen
+    const card = $('#picture');
+    const side = !card.hidden && getComputedStyle(stage).flexDirection === 'row';
+    const over = card.hidden || side ? 0 : card.offsetHeight + gapPx;
+    const beside = side ? (card.offsetWidth + 28) * 2 : 0;
     // the play area is [rail | device | spacer] so the device stays centred
     const cs = getComputedStyle($('#play-area'));
     const rail = (parseFloat(cs.getPropertyValue('--rail')) || 18) + (parseFloat(cs.columnGap) || 10);
-    const w = rect.width - 2 * rail;
-    const h = rect.height - (!$('#rail-cols').hidden ? rail : 0) - 14;
+    const w = rect.width - 2 * rail - beside;
+    const h = rect.height - (!$('#rail-cols').hidden ? rail : 0) - 14 - over - under;
     const pitch = Math.floor(clamp(Math.min(w / (game.cols + 0.5), h / (game.rows + 0.5)), 26, 116));
-    const board = $('#board');
-    board.classList.add('no-anim');
     $('#play-area').style.setProperty('--pitch', pitch + 'px');
-    requestAnimationFrame(() => requestAnimationFrame(() => board.classList.remove('no-anim')));
+    gameView.setPitch(pitch);
   }
   window.addEventListener('resize', () => { layoutGame(); layoutDemo(); });
 
@@ -1349,6 +1783,7 @@
     bindToggle('#set-symbols', 'symbols');
     bindToggle('#set-undo-cost', 'undoCost');
     bindToggle('#set-sound', 'sound');
+    bindToggle('#set-music', 'music');
     bindToggle('#set-haptics', 'haptics');
     $('#set-speed').addEventListener('input', (e) => { settings.speed = +e.target.value; commit(); });
     $('#set-volume').addEventListener('input', (e) => { settings.volume = +e.target.value; commit(); });
@@ -1410,6 +1845,7 @@
     $('#set-motion').checked = settings.reducedMotion;
     $('#set-symbols').checked = settings.symbols;
     $('#set-undo-cost').checked = settings.undoCost;
+    $('#set-music').checked = settings.music;
     $('#set-sound').checked = settings.sound;
     $('#set-haptics').checked = settings.haptics;
     $('#set-speed').value = settings.speed;
@@ -1433,15 +1869,22 @@
       row('Pick a movable marble', k('Tab') + ' ' + k('Shift', 'Tab')) +
       row('Push the picked marble', k('Enter') + ' ' + k('Space')) +
       row('Undo / redo', k('Z') + ' ' + k('Y')) +
-      row('Restart / new board', k('R') + ' ' + k('N')) +
+      row('Restart / new board or levels', k('R') + ' ' + k('N')) +
+      row('Hint (Journey)', k('H')) +
       row('Pause', k('Esc') + ' ' + k('P')) +
       '<h3>Anywhere</h3>' +
       row('Sound on or off', k('M')) +
       row('Settings / help', k(',') + ' ' + k('?')) +
-      row('Pick mode (menu)', k('↑', '↓') + ' ' + k('1', '2', '3', '4')) +
-      row('Board size (menu)', k('←', '→') + ' ' + k('[', ']'));
+      row('Pick mode (menu)', k('↑', '↓') + ' ' + k('1', '2', '3', '4', '5')) +
+      row('All levels (menu)', k('L')) +
+      row('Full screen', k('F')) +
+      row('Level or board size (menu)', k('←', '→') + ' ' + k('[', ']'));
+    const pad = '<h3>Gamepad</h3>' +
+      row('Roll a marble, or move in menus', 'Stick or D-pad') +
+      row('Push the whole line', 'Hold a shoulder button') +
+      row('Choose', k('A')) + row('Undo, or go back', k('B')) + row('Hint', k('X')) + row('Restart', k('Y')) + row('Pause', 'Start');
     $('#keymap-help').innerHTML = html;
-    $('#keymap-settings').innerHTML = html;
+    $('#keymap-settings').innerHTML = html + pad;
   }
 
   // ====================================================================
@@ -1452,6 +1895,7 @@
     const fig = (label, value) => `<div class="fig"><span>${label}</span><b>${value}</b></div>`;
     const rate = stats.played ? Math.round((stats.solved / Math.max(stats.played, stats.solved)) * 100) : 0;
     let html = `<div class="stat-grid">${fig('Solved', fmtNum(stats.solved))}${fig('Solve rate', rate + '%')}${fig('Daily streak', stats.streak || 0)}${fig('Total moves', fmtNum(stats.moves))}</div>`;
+    html += `<p class="trip"><b>Journey</b> ${Object.keys(journey.done).length} of ${LEVELS.length} levels, ${totalStars()} of ${LEVELS.length * 3} stars</p>`;
     const sizes = Object.entries(stats.bySize).sort((a, b) => parseInt(a[0]) - parseInt(b[0]));
     if (sizes.length) {
       html += `<div class="table-wrap"><table class="records"><thead><tr><th>Board</th><th>Solved</th><th>Best time</th><th>Fewest moves</th><th>Best score</th></tr></thead><tbody>` +
@@ -1478,6 +1922,7 @@
     settings.sound = !settings.sound;
     saveSettings();
     Sfx.setEnabled(settings.sound);
+    syncMusic();
     syncSettingsUI(true);
     toast(settings.sound ? 'Sound on' : 'Sound off', 1200);
   }
@@ -1490,6 +1935,7 @@
   function onOverlayKey(e, id) {
     const el = $('#' + id);
     const key = e.key;
+    if (id === 'ov-map' && moveOnMap(key)) { e.preventDefault(); return; }
     const typing = e.target.matches('input[type="number"], input[type="text"]');
 
     if (key === 'Tab') {
@@ -1546,6 +1992,29 @@
     }
   }
 
+  // Arrow keys walk the level map by position, not by order.
+  function moveOnMap(key) {
+    const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[key];
+    if (!step) return false;
+    const all = $$('#ov-map .level:not([disabled])');
+    const here = document.activeElement.closest('.level') || $('#ov-map .level.at') || all[0];
+    const a = here.getBoundingClientRect();
+    let best = null, score = Infinity;
+    for (const el of all) {
+      if (el === here) continue;
+      const b = el.getBoundingClientRect();
+      const ahead = (b.left - a.left) * step[0] + (b.top - a.top) * step[1];
+      const off = Math.abs((b.left - a.left) * step[1]) + Math.abs((b.top - a.top) * step[0]);
+      if (ahead < 10) continue;
+      const d = ahead + off * 3;
+      if (d < score) { score = d; best = el; }
+    }
+    // end of a row: carry on to the next one
+    if (step[0] && (!best || Math.abs(best.getBoundingClientRect().top - a.top) > 10)) best = all[all.indexOf(here) + step[0]] || null;
+    if (best) { best.focus(); best.scrollIntoView({ block: 'nearest' }); Sfx.tick(); }
+    return true;
+  }
+
   function onGameKey(e) {
     const key = e.key;
     const lower = key.toLowerCase();
@@ -1589,6 +2058,8 @@
       case 'r': e.preventDefault(); restartBoard(); break;
       case 'n': e.preventDefault(); requestNewBoard(); break;
       case 'escape': case 'p': e.preventDefault(); gameView.setCursor(null); gameView.clearPreview(); pauseGame(true); break;
+      case 'h': e.preventDefault(); showHint(false); break;
+      case 'f': e.preventDefault(); toggleFullscreen(); break;
       case 'm': e.preventDefault(); toggleSound(); break;
       case '?': case '/': e.preventDefault(); pauseGame(false); openOverlay('ov-help'); break;
       case ',': e.preventDefault(); pauseGame(false); openSettings(); break;
@@ -1604,7 +2075,7 @@
       return;
     }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
-    const modeKeys = { 1: 'classic', 2: 'rush', 3: 'daily', 4: 'zen' };
+    const modeKeys = { 1: 'journey', 2: 'classic', 3: 'rush', 4: 'daily', 5: 'zen' };
     if (modeKeys[key]) { e.preventDefault(); setMode(modeKeys[key]); Sfx.tick(); return; }
     // console-style menu: up/down picks the mode, left/right the board size
     if (key === 'ArrowUp' || key === 'ArrowDown') {
@@ -1629,9 +2100,68 @@
     }
     if (lower === 'c' && !$('#btn-continue').hidden) { e.preventDefault(); resumeSaved(); return; }
     if (lower === 's') { e.preventDefault(); openStats(); return; }
+    if (lower === 'l' && app.mode === 'journey') { e.preventDefault(); openMap(); return; }
+    if (lower === 'f') { e.preventDefault(); toggleFullscreen(); return; }
     if (key === '?' || key === '/') { e.preventDefault(); openOverlay('ov-help'); return; }
     if (key === ',') { e.preventDefault(); openSettings(); return; }
     if (lower === 'm') { e.preventDefault(); toggleSound(); return; }
+  }
+
+  // ====================================================================
+  // Full screen, music and gamepad
+  // ====================================================================
+  function toggleFullscreen() {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else if (root.requestFullscreen) root.requestFullscreen().catch(() => toast('Full screen is not available here'));
+  }
+
+  function syncMusic() {
+    Sfx.music(settings.music && settings.sound && app.screen === 'game' && !document.hidden);
+  }
+  document.addEventListener('visibilitychange', syncMusic);
+
+  const pad = { held: {}, next: 0 };
+  function pollPad(now) {
+    const list = navigator.getGamepads ? navigator.getGamepads() : [];
+    const g = Array.from(list).find((x) => x && x.connected);
+    if (!g) return;
+    const on = (i) => !!(g.buttons[i] && g.buttons[i].pressed);
+    const [ax, ay] = [g.axes[0] || 0, g.axes[1] || 0];
+    const wide = Math.abs(ax) > Math.abs(ay);
+    const down = {
+      ArrowUp: on(12) || (!wide && ay < -0.55), ArrowDown: on(13) || (!wide && ay > 0.55),
+      ArrowLeft: on(14) || (wide && ax < -0.55), ArrowRight: on(15) || (wide && ax > 0.55),
+      a: on(0), b: on(1), x: on(2), y: on(3), start: on(9),
+    };
+    const shift = on(4) || on(5) || on(6) || on(7);
+    for (const [name, isDown] of Object.entries(down)) {
+      const was = pad.held[name];
+      pad.held[name] = isDown;
+      const arrow = name.startsWith('Arrow');
+      if (!isDown) continue;
+      if (was && !(arrow && topOverlay() && now > pad.next)) continue;
+      pad.next = now + (was ? 130 : 380);
+      padPress(name, shift);
+    }
+  }
+
+  function padPress(name, shift) {
+    const ov = topOverlay();
+    const inGame = app.screen === 'game' && !ov;
+    const send = (key) => (document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { key, shiftKey: shift, bubbles: true, cancelable: true }));
+    if (name.startsWith('Arrow')) {
+      // in a dialog without its own arrow keys, step through the buttons
+      if (ov && !['ov-map', 'ov-pause', 'ov-win', 'ov-confirm'].includes(ov) && (name === 'ArrowUp' || name === 'ArrowDown')) {
+        document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: name === 'ArrowUp', bubbles: true, cancelable: true }));
+      } else send(name);
+    } else if (name === 'a') {
+      const el = document.activeElement;
+      if (ov && el && el.matches('button, input')) el.click();
+      else send('Enter');
+    } else if (name === 'b') send(inGame ? 'z' : 'Escape');
+    else if (name === 'x') { if (inGame) send('h'); }
+    else if (name === 'y') { if (inGame) send('r'); }
+    else if (name === 'start') send(app.screen === 'home' && !ov ? 'Enter' : 'Escape');
   }
 
   document.addEventListener('keydown', (e) => {
@@ -1682,8 +2212,13 @@
 
   function winAction(act) {
     const mode = game ? game.mode : app.mode;
+    const level = game && game.level;
     closeOverlay('ov-win');
-    if (act === 'next') {
+    if (level && act === 'next') {
+      if (level < LEVELS.length) newGame('journey', { level: level + 1 });
+      else quitToMenu().then(openMap);
+    } else if (level && act === 'retry') newGame('journey', { level });
+    else if (act === 'next') {
       if (mode === 'daily') { setMode('classic'); newGame('classic'); }
       else newGame(mode, { rows: game.rows, cols: game.cols });
     } else if (act === 'retry') {
@@ -1698,6 +2233,14 @@
     $('#btn-help').addEventListener('click', () => openOverlay('ov-help'));
     $('#btn-stats').addEventListener('click', openStats);
     $('#btn-settings').addEventListener('click', openSettings);
+    $('#btn-levels').addEventListener('click', openMap);
+    $('#btn-hint').addEventListener('click', () => showHint(false));
+    $('#btn-full').hidden = !document.fullscreenEnabled;
+    $('#btn-full').addEventListener('click', toggleFullscreen);
+    $('#map-body').addEventListener('click', (e) => {
+      const b = e.target.closest('.level');
+      if (b && !b.disabled) goToLevel(Number(b.dataset.level));
+    });
     $$('#modes input').forEach((input) => input.addEventListener('change', () => { setMode(input.value); Sfx.tick(); }));
     $('#modes').addEventListener('dblclick', (e) => { if (e.target.closest('.mode')) play(); });
     ['#custom-rows', '#custom-cols'].forEach((sel) => $(sel).addEventListener('change', () => setSize(+$('#custom-rows').value, +$('#custom-cols').value, true)));
@@ -1720,7 +2263,7 @@
     }));
 
     $('#btn-reset-stats').addEventListener('click', async () => {
-      const ok = await confirmAction({ title: 'Clear all records?', text: 'Best times, scores and your daily streak are deleted from this browser. This cannot be undone.', yes: 'Clear records' });
+      const ok = await confirmAction({ title: 'Clear all records?', text: 'Best times, scores and your daily streak are deleted from this browser. This cannot be undone. Journey levels are kept.', yes: 'Clear records' });
       if (!ok) return;
       stats = emptyStats();
       saveStats();
@@ -1742,12 +2285,14 @@
   function boot() {
     gameView = new BoardView($('#board'), {
       interactive: true,
+      canDrag: () => !!game && !game.done && !game.locked && !game.paused && !app.overlays.length,
       onPush: (idx) => { gameView.setCursor(null); doPush(idx, 'pointer'); },
       onSwipe: (dir) => { gameView.setCursor(null); pushDirection(dir, false); },
     });
     const savedSize = store.get('size', null);
     if (savedSize) app.size = { rows: clamp(savedSize.rows, 3, 9), cols: clamp(savedSize.cols, 3, 10), custom: !!savedSize.custom };
-    app.mode = MODES[store.get('mode', 'classic')] ? store.get('mode', 'classic') : 'classic';
+    app.mode = MODES[store.get('mode', 'journey')] ? store.get('mode', 'journey') : 'journey';
+    if (!levelOpen(journey.at) || journey.at > LEVELS.length) journey.at = nextLevel();
     $(`#mode-${app.mode}`).checked = true;
     bindHome();
     buildSettings();
@@ -1768,6 +2313,9 @@
           startBoard();
         },
         push: (i) => doPush(i),
+        open(n) { for (let k = 1; k < n; k++) journey.done[k] = journey.done[k] || { stars: 1 + (k % 3), moves: LEVELS[k - 1].par }; journey.at = n; refreshHome(); applySkin(); },
+        levels: LEVELS,
+        view: gameView,
         get game() { return game; },
       };
     }

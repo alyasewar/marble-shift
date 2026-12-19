@@ -64,20 +64,87 @@
 
   const jitter = (n) => n * (0.94 + Math.random() * 0.12);
 
+  // ---------- music ----------
+  // A slow pattern that never repeats: soft bell notes from a five-note scale
+  // over a low chord that changes every eight beats.
+  const CHORDS = [[0, 7, 16], [-3, 4, 12], [-7, 5, 9], [-5, 2, 11]];
+  const SCALE = [0, 2, 4, 7, 9, 12, 14, 16, 19];
+  let timer = null, beat = 0, when = 0, step = 4, bus = null;
+  const hz = (semi) => 261.63 * Math.pow(2, semi / 12);
+
+  function voice(freq, t, dur, gain, type) {
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = type;
+    o.frequency.value = freq;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(gain, t + (dur > 2 ? dur * 0.35 : 0.012));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(bus);
+    o.start(t);
+    o.stop(t + dur + 0.05);
+  }
+
+  function music(on) {
+    if (!on) {
+      clearInterval(timer);
+      timer = null;
+      if (bus) { bus.gain.setTargetAtTime(0, ctx.currentTime, 0.3); bus = null; }
+      return;
+    }
+    if (timer || !ensure()) return;
+    bus = ctx.createGain();
+    bus.gain.value = 0.5;
+    const soft = ctx.createBiquadFilter();
+    soft.type = 'lowpass';
+    soft.frequency.value = 1800;
+    bus.connect(soft).connect(master);
+    when = ctx.currentTime + 0.3;
+    beat = 0;
+    const fill = () => {
+      while (when < ctx.currentTime + 0.6) {
+        const chord = CHORDS[Math.floor(beat / 16) % CHORDS.length];
+        if (beat % 16 === 0) chord.forEach((n) => voice(hz(n - 12), when, 9, 0.045, 'triangle'));
+        if (Math.random() < (beat % 4 === 0 ? 0.75 : 0.28)) {
+          step = Math.max(0, Math.min(SCALE.length - 1, step + Math.floor(Math.random() * 5) - 2));
+          const f = hz(SCALE[step] + (beat % 32 > 23 ? 12 : 0));
+          voice(f, when, 1.6, 0.09, 'sine');
+          voice(f * 3.98, when, 0.25, 0.012, 'sine');
+        }
+        beat++;
+        when += 0.46;
+      }
+    };
+    fill();
+    timer = setInterval(fill, 200);
+  }
+
   const Sfx = {
+    music,
     unlock() { ensure(); },
     setVolume(v) { volume = v; if (master) master.gain.value = v; },
     setEnabled(on) { enabled = on; },
 
-    // Marble clack: a bright click plus a short glassy ping. More balls = a rolling cluster.
-    slide(count = 1) {
+    // A short roll on the tray, then glass touching glass. More marbles make a longer rattle.
+    slide(count = 1, ms = 0) {
       const n = Math.min(count, 5);
+      const land = (ms / 1000) * 0.62;
+      if (ms) noise({ dur: land + 0.05, gain: 0.035 + n * 0.008, freq: jitter(420), q: 0.9 });
       for (let i = 0; i < n; i++) {
-        const d = i * 0.028;
-        noise({ dur: 0.04, gain: 0.22 - i * 0.02, freq: jitter(3400), q: 2.5, delay: d });
-        tone({ freq: jitter(1850), type: 'sine', dur: 0.07, gain: 0.09, delay: d });
+        const d = land + i * 0.024;
+        const g = 1 - i * 0.14;
+        noise({ dur: 0.018, gain: 0.2 * g, freq: jitter(5200), q: 1.6, delay: d });
+        // glass rings at uneven intervals, unlike a string
+        tone({ freq: jitter(2350), type: 'sine', dur: 0.075, gain: 0.075 * g, delay: d, attack: 0.001 });
+        tone({ freq: jitter(4480), type: 'sine', dur: 0.04, gain: 0.032 * g, delay: d, attack: 0.001 });
       }
-      tone({ freq: jitter(180), type: 'triangle', dur: 0.09, gain: 0.08, slide: 0.6 });
+      tone({ freq: jitter(170), type: 'sine', dur: 0.07, gain: 0.1, slide: 0.6, delay: land });
+    },
+    melt(n = 1) {
+      for (let i = 0; i < Math.min(n, 4); i++) {
+        tone({ freq: jitter(2093 * Math.pow(2, [0, 4, 7, 12][i] / 12)), type: 'sine', dur: 0.45, gain: 0.045, delay: 0.08 + i * 0.07 });
+        noise({ dur: 0.12, gain: 0.03, freq: 7000, q: 0.7, delay: 0.06 + i * 0.07 });
+      }
     },
     bump() {
       tone({ freq: 120, type: 'triangle', dur: 0.12, gain: 0.18, slide: 0.7 });
