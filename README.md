@@ -2,6 +2,8 @@
 
 A browser version of the handheld sliding marble puzzle. Push marbles into the single gap until every row, or every column, holds one colour. Settings can limit the goal to rows only or columns only.
 
+![Marble Shift: the mode menu beside a board of glossy marbles](docs/screenshot.jpg)
+
 ## Run it
 
 No install or build step. Either:
