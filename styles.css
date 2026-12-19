@@ -137,6 +137,83 @@
   color-scheme: light;
 }
 
+/* Zellige: sunlit courtyard plaster with glazed ceramic tray */
+:root[data-skin="zellige"] {
+  --grain: 0.14;
+  --bg: #efe6d6;
+  --bg-glow: #faf4e8;
+  --surface: #f7f0e3;
+  --surface-2: #ede2cf;
+  --line: #d6c5aa;
+  --fg: #1d282e;
+  --muted: #5a6466;
+  --accent: #c75a2a;
+  --accent-ink: #ffffff;
+  --danger: #b83227;
+  --hint: #c75a2a;
+  --tray: #154c5a;
+  --tray-hi: #246c7d;
+  --tray-lo: #0b2d37;
+  --tray-edge: rgba(255, 240, 215, 0.22);
+  --socket: #0d3642;
+  --socket-rim: rgba(255, 240, 215, 0.12);
+  --sheen: rgba(255, 248, 232, 0.12);
+  --shadow: rgba(25, 45, 52, 0.35);
+  --kbd-bg: #e4d6be;
+  --kbd-fg: #2b3a40;
+  color-scheme: light;
+}
+
+/* Abyss: deep ocean slate with bioluminescent teal */
+:root[data-skin="abyss"] {
+  --bg: #06131f;
+  --bg-glow: #0d2b44;
+  --surface: #0b1c2c;
+  --surface-2: #11273b;
+  --line: #1d3c56;
+  --fg: #e4f4f9;
+  --muted: #82a7bc;
+  --accent: #2de2c6;
+  --accent-ink: #041d1a;
+  --danger: #ff6e7f;
+  --tray: #091c2b;
+  --tray-hi: #153954;
+  --tray-lo: #040d15;
+  --tray-edge: rgba(45, 226, 198, 0.28);
+  --socket: #05111c;
+  --socket-rim: rgba(45, 226, 198, 0.12);
+  --sheen: rgba(160, 245, 255, 0.07);
+  --shadow: rgba(0, 12, 24, 0.65);
+  --kbd-bg: #142f46;
+  --kbd-fg: #c2e5f0;
+  color-scheme: dark;
+}
+
+/* Orbit: obsidian observatory with Saturn gold */
+:root[data-skin="orbit"] {
+  --bg: #0b0a12;
+  --bg-glow: #1f1b33;
+  --surface: #141220;
+  --surface-2: #1d1a2e;
+  --line: #312c4a;
+  --fg: #f3efe6;
+  --muted: #9b94b2;
+  --accent: #e9b456;
+  --accent-ink: #1b1305;
+  --danger: #ff7070;
+  --tray: #171522;
+  --tray-hi: #2d2842;
+  --tray-lo: #0a0910;
+  --tray-edge: rgba(233, 180, 86, 0.28);
+  --socket: #0b0a13;
+  --socket-rim: rgba(233, 180, 86, 0.12);
+  --sheen: rgba(255, 236, 195, 0.06);
+  --shadow: rgba(0, 0, 0, 0.68);
+  --kbd-bg: #242038;
+  --kbd-fg: #e5ddf5;
+  color-scheme: dark;
+}
+
 /* ---------- base ---------- */
 *, *::before, *::after { box-sizing: border-box; }
 html, body { height: 100%; }

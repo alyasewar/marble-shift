@@ -77,9 +77,9 @@ test('the solver matches a brute-force search on small boards', () => {
   }
 });
 
-test('there are 60 levels, and no two are dealt alike', () => {
-  assert.equal(levels.length, 60);
-  assert.equal(new Set(levels.map((l) => l.start + (l.goal || ''))).size, 60);
+test('there are 96 levels, and no two are dealt alike', () => {
+  assert.equal(levels.length, 96);
+  assert.equal(new Set(levels.map((l) => l.start + (l.goal || ''))).size, 96);
 });
 
 test('every level is dealt unsolved, and its path finishes it in exactly par', () => {
