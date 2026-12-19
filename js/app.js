@@ -34,8 +34,11 @@
     { id: 'baize', name: 'Baize', bg: '#0d3324', tray: '#5a2c1a', edge: 'rgba(255,220,170,.2)', accent: '#d9ad52' },
     { id: 'arcade', name: 'Arcade', bg: '#0a0616', tray: '#0d0820', edge: '#38e1ff', accent: '#ff3ea5' },
     { id: 'sorbet', name: 'Sorbet', bg: '#fbe8e4', tray: '#fff7f3', edge: 'rgba(150,80,90,.3)', accent: '#c23a6b' },
+    { id: 'zellige', name: 'Zellige', bg: '#efe6d6', tray: '#154c5a', edge: 'rgba(20,76,90,.28)', accent: '#c75a2a' },
+    { id: 'abyss', name: 'Abyss', bg: '#06131f', tray: '#091c2b', edge: 'rgba(45,226,198,.28)', accent: '#2de2c6' },
+    { id: 'orbit', name: 'Orbit', bg: '#0b0a12', tray: '#171522', edge: 'rgba(233,180,86,.3)', accent: '#e9b456' },
   ];
-  const THEME_COLOR = { smoke: '#0f1216', daylight: '#e9ece8', baize: '#0d3324', arcade: '#0a0616', sorbet: '#fbe8e4' };
+  const THEME_COLOR = { smoke: '#0f1216', daylight: '#e9ece8', baize: '#0d3324', arcade: '#0a0616', sorbet: '#fbe8e4', zellige: '#efe6d6', abyss: '#06131f', orbit: '#0b0a12' };
 
   // Symbols for colour-blind mode (24×24 viewBox)
   const SYMBOLS = [

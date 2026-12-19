@@ -10,7 +10,7 @@ A puzzle game with glass marbles. Every board has one gap: push marbles into it 
 
 ## What is in it
 
-**Journey** is 60 levels in five worlds. The first teaches the push. After that come brass pegs that block the way, pictures to copy marble by marble, and frosted marbles that hide their colour until they roll. The last world mixes everything on bigger boards.
+**Journey** is 96 levels in eight worlds. The first teaches the push. After that come brass pegs that block the way, pictures to copy marble by marble, frosted marbles that hide their colour until they roll, and three later worlds (The courtyard, Deep water and Far out) with their own themes.
 
 Each level shows the fewest moves that can finish it. Match that number for three stars. Stuck? Press H and the game works out your next best move. Three unsolved levels are always open, so one hard board never stops you.
 
@@ -25,7 +25,7 @@ Each level shows the fewest moves that can finish it. Match that number for thre
 
 - **The glass** (`js/glass.js`) is one WebGL2 shader and one rectangle per marble. For each pixel it bends the view into the sphere and takes 40 steps through the coloured ribbons inside. Every marble keeps its own rotation, so the ribbons turn the right amount for the distance rolled. It draws only while something moves. Without WebGL2, the game uses plain CSS marbles.
 - **The solver** (`solve` in `js/engine.js`) searches from your board and from every finished board at once, and stops where they meet. Two pushes in a row along one line equal one longer push, so each side only alternates between rows and columns.
-- **The levels** (`tools/make-levels.js`) are scrambled from a finished board and kept only if the solver proves the move count. The tests check the solver against a plain search of every possible move, and solve all 60 levels again.
+- **The levels** (`tools/make-levels.js`) are scrambled from a finished board and kept only if the solver proves the move count. The tests check the solver against a plain search of every possible move, and solve all 96 levels again.
 - **The sound** is made in code, with no audio files.
 
 ## Run it
@@ -82,7 +82,7 @@ You can also click or tap a marble, or swipe on the board.
 ## Tests
 
 ```sh
-node --test test/*.test.js       # rules, solver and all 60 levels
+node --test test/*.test.js       # rules, solver and all 96 levels
 node tools/make-levels.js        # rebuild js/levels.js
 ```
 
@@ -91,7 +91,7 @@ node tools/make-levels.js        # rebuild js/levels.js
 - `index.html`: screens and dialogs
 - `styles.css`: themes, marbles and layout
 - `js/engine.js`: puzzle logic (no DOM; runs in Node too)
-- `js/levels.js`: the 60 levels (generated)
+- `js/levels.js`: the 96 levels (generated)
 - `js/glass.js`: the glass marbles
 - `js/audio.js`: sound effects and optional music, all generated in code
 - `js/app.js`: UI, input, modes, scoring and saving
