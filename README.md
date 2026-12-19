@@ -1,6 +1,32 @@
 # Marble Shift
 
-A browser version of the handheld sliding marble puzzle. Push marbles into the single gap until every row, or every column, holds one colour. Settings can limit the goal to rows only or columns only.
+A puzzle game with glass marbles. Every board has one gap: push marbles into it until each row, or each column, is one colour. It is based on the handheld sliding marble toy, runs in any browser, and has no dependencies or build step.
+
+![Level 51: a six by six board of glass marbles with four brass pegs](docs/board.jpg)
+
+| Levels | Pictures | Frost |
+|---|---|---|
+| ![The level map: five trays of numbered marbles](docs/levels.jpg) | ![Level 34: match the bullseye beside the board](docs/picture.jpg) | ![Level 46: some marbles are frosted and hide their colour](docs/frost.jpg) |
+
+## What is in it
+
+**Journey** is 96 levels in eight worlds. The first teaches the push. After that come brass pegs that block the way, pictures to copy marble by marble, frosted marbles that hide their colour until they roll, and three later worlds (The courtyard, Deep water and Far out) with their own themes.
+
+Each level shows the fewest moves that can finish it. Match that number for three stars. Stuck? Press H and the game works out your next best move. Three unsolved levels are always open, so one hard board never stops you.
+
+| Other modes | What it is |
+|------|------------|
+| Classic | One board from 3×3 to 9×9, scored on time and moves |
+| Rush | A countdown. Each solve adds time, and the next board is harder |
+| Daily | One 5×5 board a day, the same for everyone, with a streak |
+| Zen | No clock and no score |
+
+## How it works
+
+- **The glass** (`js/glass.js`) is one WebGL2 shader and one rectangle per marble. For each pixel it bends the view into the sphere and takes 40 steps through the coloured ribbons inside. Every marble keeps its own rotation, so the ribbons turn the right amount for the distance rolled. It draws only while something moves. Without WebGL2, the game uses plain CSS marbles.
+- **The solver** (`solve` in `js/engine.js`) searches from your board and from every finished board at once, and stops where they meet. Two pushes in a row along one line equal one longer push, so each side only alternates between rows and columns.
+- **The levels** (`tools/make-levels.js`) are scrambled from a finished board and kept only if the solver proves the move count. The tests check the solver against a plain search of every possible move, and solve all 96 levels again.
+- **The sound** is made in code, with no audio files.
 
 ## Run it
 
@@ -33,40 +59,41 @@ Needs full Xcode (App Store), not just the Command Line Tools. To run on a real 
 | TestFlight | Apple Developer Program, $99/yr | Installs TestFlight, taps your invite link |
 | Xcode → their phone over USB | Free Apple ID | Must be plugged into your Mac; the app expires after 7 days |
 
-## Modes
-
-| Mode | What it is |
-|------|------------|
-| Classic | One board. Scored on time and moves, with best records per board size. |
-| Rush | A countdown. Each solve adds points and time, and the next board is harder. |
-| Daily | One seeded 5×5 board per day, the same for everyone, with a streak counter. |
-| Zen | No clock and no score. A new board appears after each solve. |
-
-Boards run from 3×3 to 9×9, plus custom sizes up to 9 rows × 10 columns.
-
 ## Controls
 
 | Key | Action |
 |-----|--------|
 | Arrows / WASD | Roll a marble into the gap (Settings can switch this to moving the gap) |
-| Shift + arrow | Push the whole line from the far edge |
+| Drag a marble | It follows your finger toward the gap; let go early and it rolls back |
+| Shift + arrow | Push the whole line |
+| H | Hint (Journey) |
 | Tab / Shift+Tab | Select a marble that can move |
 | Enter / Space | Push the selected marble |
 | Z / Y | Undo / redo |
-| R / N | Restart / new board |
+| R / N | Restart / new board, or all levels |
 | Esc or P | Pause menu |
-| M, `,`, `?` | Sound, settings, help |
-| ↑ ↓ / 1–4 | On the menu: pick a mode |
-| ← → / `[` `]` | On the menu: change board size |
+| M, F, `,`, `?` | Sound, full screen, settings, help |
+| ↑ ↓ / 1–5 | On the menu: pick a mode |
+| ← → / `[` `]` | On the menu: change level or board size |
+| Gamepad | Stick or D-pad to push, shoulder button for the whole line, A choose, B undo, X hint, Y restart |
 
 You can also click or tap a marble, or swipe on the board.
+
+## Tests
+
+```sh
+node --test test/*.test.js       # rules, solver and all 96 levels
+node tools/make-levels.js        # rebuild js/levels.js
+```
 
 ## Files
 
 - `index.html`: screens and dialogs
 - `styles.css`: themes, marbles and layout
 - `js/engine.js`: puzzle logic (no DOM; runs in Node too)
-- `js/audio.js`: sound effects, all generated in code
+- `js/levels.js`: the 96 levels (generated)
+- `js/glass.js`: the glass marbles
+- `js/audio.js`: sound effects and optional music, all generated in code
 - `js/app.js`: UI, input, modes, scoring and saving
 - `manifest.webmanifest`, `sw.js`, `icons/`: home-screen install and offline support
 - `ios/`: native iOS wrapper (XcodeGen `project.yml` + SwiftUI)
