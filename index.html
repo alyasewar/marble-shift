@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Marble Shift</title>
-  <meta name="description" content="Slide the marbles until every row is one colour. A sliding marble puzzle with themes, timed modes and boards from 3×3 to 9×9.">
+  <meta name="description" content="Push glass marbles into the gap until every line is one colour. 96 levels with pegs, pictures and frost, plus timed and daily boards.">
   <meta name="theme-color" content="#0f1216">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
@@ -39,6 +39,10 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-8M12 20V5M19 20v-5"/></svg>
             <span>Records</span>
           </button>
+          <button class="nav-btn" id="btn-full" aria-label="Full screen (F)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>
+            <span>Full screen</span>
+          </button>
           <button class="nav-btn" id="btn-settings" aria-label="Settings (,)">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>
             <span>Settings</span>
@@ -59,8 +63,17 @@
 
           <fieldset class="modes" id="modes">
             <legend class="sr-only">Mode</legend>
+            <label class="mode" data-mode="journey" style="--mc: var(--p0)">
+              <input type="radio" name="mode" value="journey" id="mode-journey" checked>
+              <span class="mode-bullet" aria-hidden="true"></span>
+              <span class="mode-name">Journey</span>
+              <span class="mode-more"><span>
+                <span class="mode-desc">96 levels in eight worlds, with pegs, pictures and frost. No clock.</span>
+                <span class="mode-best" id="best-journey"></span>
+              </span></span>
+            </label>
             <label class="mode" data-mode="classic" style="--mc: var(--p1)">
-              <input type="radio" name="mode" value="classic" id="mode-classic" checked>
+              <input type="radio" name="mode" value="classic" id="mode-classic">
               <span class="mode-bullet" aria-hidden="true"></span>
               <span class="mode-name">Classic</span>
               <span class="mode-more"><span>
@@ -112,6 +125,7 @@
               <span>Play</span>
               <kbd>Enter</kbd>
             </button>
+            <button class="btn-levels" id="btn-levels" hidden><span>All levels</span><kbd>L</kbd></button>
           </div>
           <div class="size-custom" id="size-custom" hidden>
             <label class="mini-field"><span>Rows</span><input type="number" id="custom-rows" min="3" max="9" value="5" inputmode="numeric"></label>
@@ -133,7 +147,7 @@
 
       <footer class="home-hints" aria-hidden="true">
         <span><kbd>↑</kbd><kbd>↓</kbd> Mode</span>
-        <span><kbd>←</kbd><kbd>→</kbd> Board size</span>
+        <span><kbd>←</kbd><kbd>→</kbd> Level or board</span>
         <span><kbd>Enter</kbd> Play</span>
         <span><kbd>S</kbd> Records</span>
         <span><kbd>,</kbd> Settings</span>
@@ -154,12 +168,18 @@
       <div class="hud-stats" id="hud-stats">
         <div class="stat" id="stat-time"><span class="stat-label" id="stat-time-label">Time</span><span class="stat-value mono" id="val-time">0:00</span></div>
         <div class="stat"><span class="stat-label">Moves</span><span class="stat-value mono" id="val-moves">0</span></div>
-        <div class="stat" id="stat-lines"><span class="stat-label">Lines</span><span class="stat-value mono" id="val-lines">0/5</span></div>
+        <div class="stat" id="stat-par" hidden><span class="stat-label">Fewest<span class="wide"> possible</span></span><span class="stat-value mono" id="val-par">0</span></div>
+        <div class="stat" id="stat-lines"><span class="stat-label" id="stat-lines-label">Lines</span><span class="stat-value mono" id="val-lines">0/5</span></div>
         <div class="stat" id="stat-score" hidden><span class="stat-label">Score</span><span class="stat-value mono" id="val-score">0</span></div>
       </div>
     </header>
 
     <div class="stage" id="stage">
+      <figure class="picture" id="picture" hidden>
+        <div class="picture-grid" id="picture-grid" role="img"></div>
+        <figcaption>Make this</figcaption>
+      </figure>
+      <div class="play-col">
       <div class="play-area" id="play-area">
         <div class="rail rail-rows" id="rail-rows" aria-hidden="true"></div>
         <div class="device" id="device">
@@ -168,6 +188,8 @@
         </div>
         <div class="rail rail-cols" id="rail-cols" aria-hidden="true"></div>
       </div>
+      <p class="rule" id="rule" hidden></p>
+      </div>
       <div class="rush-bar" id="rush-bar" hidden><i id="rush-fill"></i></div>
     </div>
 
@@ -175,6 +197,7 @@
       <button class="tool" id="btn-undo" aria-label="Undo (Z)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7 4 12l5 5M4 12h11a5 5 0 0 1 0 10h-2"/></svg><span>Undo</span><kbd>Z</kbd></button>
       <button class="tool" id="btn-redo" aria-label="Redo (Y)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 7 5 5-5 5M20 12H9a5 5 0 0 0 0 10h2"/></svg><span>Redo</span><kbd>Y</kbd></button>
       <button class="tool" id="btn-restart" aria-label="Restart board (R)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v5h5"/></svg><span>Restart</span><kbd>R</kbd></button>
+      <button class="tool" id="btn-hint" aria-label="Hint (H)" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 18h5M10.5 21h3M8.5 14.5a6 6 0 1 1 7 0c-.7.6-1 1.2-1 2v.5h-5v-.5c0-.8-.3-1.4-1-2z"/></svg><span>Hint</span><kbd>H</kbd></button>
       <button class="tool" id="btn-new" aria-label="New board (N)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h4l8 10h4M4 17h4l2.5-3.1M14 9.6 16 7h4M17 4l3 3-3 3M17 14l3 3-3 3"/></svg><span>New board</span><kbd>N</kbd></button>
       <button class="tool tool-quiet" id="btn-keys" aria-label="Keyboard shortcuts (?)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10"/></svg><span>Keys</span><kbd>?</kbd></button>
     </footer>
@@ -188,7 +211,7 @@
       <div class="menu-list">
         <button class="menu-item primary" data-act="resume"><span>Resume</span><kbd>Esc</kbd></button>
         <button class="menu-item" data-act="restart"><span>Restart board</span><kbd>R</kbd></button>
-        <button class="menu-item" data-act="new"><span>New board</span><kbd>N</kbd></button>
+        <button class="menu-item" data-act="new"><span id="pause-new-label">New board</span><kbd>N</kbd></button>
         <button class="menu-item" data-act="settings"><span>Settings</span><kbd>,</kbd></button>
         <button class="menu-item" data-act="help"><span>How to play</span><kbd>?</kbd></button>
         <button class="menu-item danger" data-act="quit"><span>Main menu</span><kbd>Q</kbd></button>
@@ -205,8 +228,8 @@
       <div class="win-break" id="win-break"></div>
       <div class="menu-list menu-row">
         <button class="menu-item primary" data-act="next"><span id="win-next-label">Next board</span><kbd>Enter</kbd></button>
-        <button class="menu-item" data-act="retry"><span>Replay this board</span><kbd>R</kbd></button>
-        <button class="menu-item" data-act="quit"><span>Main menu</span><kbd>Esc</kbd></button>
+        <button class="menu-item" data-act="retry"><span id="win-retry-label">Replay this board</span><kbd>R</kbd></button>
+        <button class="menu-item" data-act="quit"><span id="win-quit-label">Main menu</span><kbd>Esc</kbd></button>
       </div>
     </div>
   </div>
@@ -233,6 +256,7 @@
           <div class="field">
             <span class="field-label" id="lbl-ballstyle">Marble finish</span>
             <div class="seg" role="radiogroup" aria-labelledby="lbl-ballstyle" id="seg-balls" data-setting="ballStyle">
+              <button role="radio" data-value="glass">Glass</button>
               <button role="radio" data-value="glossy">Glossy</button>
               <button role="radio" data-value="matte">Matte</button>
               <button role="radio" data-value="flat">Flat</button>
@@ -302,6 +326,7 @@
 
         <section role="tabpanel" id="panel-sound" aria-labelledby="tab-sound" class="panel" hidden>
           <label class="toggle"><input type="checkbox" id="set-sound"><span class="toggle-ui"></span><span>Sound effects</span><kbd>M</kbd></label>
+          <label class="toggle"><input type="checkbox" id="set-music"><span class="toggle-ui"></span><span>Soft music while you play</span></label>
           <div class="field">
             <label class="field-label" for="set-volume">Volume <output id="out-volume" class="mono"></output></label>
             <input type="range" id="set-volume" min="0" max="100" step="5">
@@ -330,6 +355,17 @@
     </div>
   </div>
 
+  <div class="overlay" id="ov-map" hidden>
+    <div class="sheet sheet-map" role="dialog" aria-modal="true" aria-labelledby="map-title">
+      <header class="sheet-head">
+        <h2 id="map-title" class="sheet-title">Levels</h2>
+        <span class="map-total" id="map-total"></span>
+        <button class="icon-btn" data-close aria-label="Close levels (Esc)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </header>
+      <div class="sheet-body" id="map-body"></div>
+    </div>
+  </div>
+
   <div class="overlay" id="ov-help" hidden>
     <div class="sheet sheet-wide" role="dialog" aria-modal="true" aria-labelledby="help-title">
       <header class="sheet-head">
@@ -340,12 +376,13 @@
         <ol class="rules">
           <li><b>Every board has one gap.</b> A marble next to the gap, or any marble in the same row or column, can slide toward it.</li>
           <li><b>Pushing a far marble moves the whole line.</b> Every marble between it and the gap shifts one slot, like on the real toy. That counts as one move.</li>
-          <li><b>Finish when every row, or every column, is one colour.</b> One colour has one marble fewer, so its line keeps the gap. Settings can limit the goal to rows only or columns only.</li>
+          <li><b>Finish when every row, or every column, is one colour.</b> One colour has one marble fewer, so its line keeps the gap. On picture levels, match the picture instead.</li>
+          <li><b>Journey adds two things.</b> Brass pegs never move and block anything behind them. Frosted marbles hide their colour until they roll.</li>
         </ol>
         <div class="keymap" id="keymap-help"></div>
       </div>
       <footer class="sheet-foot">
-        <span class="foot-note">Click, tap or swipe on the board too.</span>
+        <span class="foot-note">You can also tap a marble, or drag it toward the gap.</span>
         <button class="menu-item primary compact" data-close><span>Got it</span><kbd>Esc</kbd></button>
       </footer>
     </div>
@@ -366,7 +403,9 @@
   <div class="sr-only" id="sr" aria-live="polite"></div>
 
   <script src="js/engine.js"></script>
+  <script src="js/levels.js"></script>
   <script src="js/audio.js"></script>
+  <script src="js/glass.js"></script>
   <script src="js/app.js"></script>
   <script>
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
