@@ -1,7 +1,7 @@
 // Offline cache so the home-screen app works without a connection.
 // Bump VERSION whenever you ship changes so players get the update.
-const VERSION = 'marbleshift-v1';
-const FILES = ['./', 'index.html', 'styles.css', 'js/engine.js', 'js/audio.js', 'js/app.js',
+const VERSION = 'marbleshift-v2';
+const FILES = ['./', 'index.html', 'styles.css', 'js/engine.js', 'js/levels.js', 'js/audio.js', 'js/glass.js', 'js/app.js',
   'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {
