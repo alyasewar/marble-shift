@@ -24,7 +24,7 @@ Each level shows the fewest moves that can finish it. Match that number for thre
 ## How it works
 
 - **The glass** (`js/glass.js`) is one WebGL2 shader and one rectangle per marble. For each pixel it bends the view into the sphere and takes 40 steps through the coloured ribbons inside. Every marble keeps its own rotation, so the ribbons turn the right amount for the distance rolled. It draws only while something moves. Without WebGL2, the game uses plain CSS marbles.
-- **The solver** (`solve` in `js/engine.js`) searches from your board and from every finished board at once, and stops where they meet. Two pushes in a row along one line equal one longer push, so each side only alternates between rows and columns.
+- **The solver** (`solve` in `js/engine.js`) is a *bidirectional breadth-first search* ([Pohl 1969](https://doi.org/10.2172/4785039)). It searches from your board and from every finished board at once, always growing the smaller side, and stops where they meet. If each position has *b* moves and the answer is *d* pushes deep, that looks at roughly 2*b*<sup>*d*/2</sup> positions instead of *b*<sup>*d*</sup>. Two pushes in a row along one line equal one longer push, so each side only alternates between rows and columns.
 - **The levels** (`tools/make-levels.js`) are scrambled from a finished board and kept only if the solver proves the move count. The tests check the solver against a plain search of every possible move, and solve all 96 levels again.
 - **The sound** is made in code, with no audio files.
 
